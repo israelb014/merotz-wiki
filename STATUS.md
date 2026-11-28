@@ -1,15 +1,15 @@
 # סטטוס – מרוץ ויקי
 
-## שאלות לישראל
-- אין שאלות פתוחות. 🎉
-
 ## קישורים
 - אתר: https://israelb014.github.io/merotz-wiki/
 - הורדה: https://israelb014.github.io/merotz-wiki/download/
-- גרסה: https://github.com/israelb014/merotz-wiki/releases/tag/v1.0.3
+- גרסה: v1.0.2 (Release של 1.0.3 ממתין – ראו למטה)
 - דוח QA: `qa/REPORT.md` · מפת האפליקציה: `qa/APP_MAP.md`
 - מדיניות פרטיות: https://israelb014.github.io/merotz-wiki/privacy.html
 - התראות קריסה (ntfy): topic `mw-crash-di7vj6umcj4jx8sdgf8x7z9y` – https://ntfy.sh/mw-crash-di7vj6umcj4jx8sdgf8x7z9y
+
+## שאלות לישראל
+- **התג `v1.0.3` נוצר על commit ישן ולא הצלחתי להזיז אותו** (הזזת תג נחסמה לי). כדי לשחרר את 1.0.3: למחוק את התג ב־GitHub, ואז להריץ את "Release apps" עם `tag=v1.0.3`. האתר כבר מקבל את 1.0.3 מ־main.
 
 ## 1.0.3 – מכשיר קשר ותגובות (28.11.2026)
 - **מכשיר קשר בחדרים:** מחזיקים את המיקרופון (או V במחשב) ומדברים, עד 15 שניות; נשלח רק לשחקני החדר דרך ערוץ ה־Broadcast הקיים, מתנגן בתור ונמחק – לא נשמר בשום מקום.
