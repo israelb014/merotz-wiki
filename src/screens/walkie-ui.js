@@ -108,6 +108,8 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
     if (!w.online) { toast('אין חיבור – מכשיר הקשר לא זמין'); return; }
     let explained = false;
     try { explained = localStorage.getItem(EXPLAINED) === '1'; } catch {}
+    if (w.perm === 'unknown' && !explained) await w.refreshPerm();
+    if (!alive) return;
     if (w.perm === 'unknown' && !explained) {
       if (!(await explain())) return;
       try { localStorage.setItem(EXPLAINED, '1'); } catch {}

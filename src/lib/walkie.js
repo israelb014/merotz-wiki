@@ -61,6 +61,11 @@ export class Walkie {
     this._pruneTimer = setInterval(() => { const before = this.reasm.dropped; this.reasm.prune(); if (diag && this.reasm.dropped !== before) diag.dropped = this.reasm.dropped; }, 1000);
     try { navigator.permissions?.query({ name: 'microphone' }).then((st) => { this._permState(st.state); st.onchange = () => this._permState(st.state); }).catch(() => {}); } catch {}
   }
+  /** Current microphone permission (asked of the browser right now; the startup query may not have answered yet). */
+  async refreshPerm() {
+    try { const st = await navigator.permissions?.query({ name: 'microphone' }); if (st) this._permState(st.state); } catch {}
+    return this.perm;
+  }
   _permState(s) { if (s === 'granted') this.perm = 'granted'; else if (s === 'denied') this.perm = 'denied'; this.emit('perm'); }
 
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
