@@ -193,6 +193,7 @@ test('first press explains, then asks for the microphone; a denied permission sh
 
 test('microphone already allowed (system level): no explanation needed, the first press talks', async ({ newPlayer }) => {
   const A = await player(newPlayer, 'חדש', { explained: false });
+  await A.context.grantPermissions(['microphone']); // allowed at system level → the Permissions API says "granted"
   await onboard(A.page, 'חדש');
   await A.page.goto(`./#/room?code=${code()}&create=1`);
   await expect(A.page.locator('.lobby .code-big')).toBeVisible({ timeout: 20_000 });
