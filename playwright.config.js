@@ -22,7 +22,11 @@ export default defineConfig({
     // live test only: let the browser use the environment's HTTPS proxy (if any) to reach Wikipedia
     ...(live && process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } } : {}),
     // local sandbox: preinstalled Chromium (CI installs the matching browser instead)
-    launchOptions: process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {},
+    // fake microphone (a beep) + auto-accepted permission prompt for the walkie-talkie; audio may autoplay
+    launchOptions: {
+      ...(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {}),
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
+    },
   },
   projects: [
     { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true } },

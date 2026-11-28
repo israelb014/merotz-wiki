@@ -25,6 +25,7 @@ export class RealtimeHub {
     this.log = [];             // broadcast messages {topic, event, payload, tag}
     this.connections = [];     // {tag, at}
     this.dropRate = 0;         // probability of dropping a broadcast to one receiver (flaky network)
+    this.dropFilter = null;    // ({topic, event, payload, tag}) => true to drop a broadcast entirely (lost message)
   }
 
   _send(c, arr) { try { c.ws.send(JSON.stringify(arr)); } catch {} }
@@ -51,6 +52,7 @@ export class RealtimeHub {
   }
   _broadcast(fromCid, topic, event, payload, tag) {
     this.log.push({ topic, event, payload, tag, at: Date.now() });
+    if (this.dropFilter?.({ topic, event, payload, tag })) return;
     for (const [cid, c] of this.clients) {
       const t = c.topics.get(topic);
       if (!t || (cid === fromCid && !t.self)) continue;

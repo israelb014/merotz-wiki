@@ -64,6 +64,8 @@
 | sessionStorage | mw-relay, mw-transport, mw-skip-apk-{v} | מצבי בדיקה, דחיית עדכון APK |
 | זיכרון | canon, memCache | פענוח כותרות והפניות, מטמון ערכים |
 | נוסף ב־1.0.1 | mw-crash-queue, mw-crash-sent (localStorage) | תור ומגבלת דיווחי קריסה |
+| נוסף ב־1.0.2 | activeSolo (IndexedDB kv) | משחק יחיד שמור להמשך |
+| נוסף ב־1.0.3 | mw-voice-play, mw-mic-explained (localStorage) | מתג השמעת הודעות קול, הסבר המיקרופון הוצג. קטעי קול לא נשמרים |
 
 ## רשת
 - ויקיפדיה: REST `page/html`, `page/summary`; action API `query` (הפניות, קישורים), `opensearch`, `siteinfo` (מסך אופליין).

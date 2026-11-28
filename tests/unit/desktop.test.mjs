@@ -100,3 +100,18 @@ test('reporter: disabled → never sends', async () => {
 test('scrub removes home directories', () => {
   assert.equal(scrub('/home/dana/x and /Users/dan/y'), '/home/[user]/x and /Users/[user]/y');
 });
+
+test('media permission: microphone only for the game origin, never camera / other sites', () => {
+  const site = 'https://israelb014.github.io/merotz-wiki/#/room?code=1234';
+  assert.equal(lib.allowPermission('media', site, { mediaTypes: ['audio'] }), true);
+  assert.equal(lib.allowPermission('media', site, { mediaTypes: ['video'] }), false);
+  assert.equal(lib.allowPermission('media', site, { mediaTypes: ['audio', 'video'] }), false);
+  assert.equal(lib.allowPermission('media', site, { mediaType: 'video' }), false);
+  assert.equal(lib.allowPermission('media', site, { mediaType: 'audio' }), true);
+  assert.equal(lib.allowPermission('media', 'https://evil.example/', { mediaTypes: ['audio'] }), false);
+  assert.equal(lib.allowPermission('media', 'https://israelb014.github.io/merotz-wiki-evil/', { mediaTypes: ['audio'] }), false);
+  assert.equal(lib.allowPermission('media', 'file:///offline.html', { mediaTypes: ['audio'] }), false);
+  assert.equal(lib.allowPermission('geolocation', site), false);
+  assert.equal(lib.allowPermission('notifications', site), false);
+  assert.equal(lib.allowPermission('clipboard-sanitized-write', site), true);
+});

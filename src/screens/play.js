@@ -9,6 +9,7 @@ import { vibrate } from '../lib/haptics.js';
 import { ctx, recordResult, saveSolo, clearSolo } from '../app.js';
 import { saveActiveGame } from '../lib/room.js';
 import { openExternal } from '../lib/platform.js';
+import { mountWalkie } from './walkie-ui.js';
 
 // exposed for the hardware back button
 export const gameApi = { onBack: null };
@@ -101,9 +102,11 @@ export default function playScreen(app) {
       const st = pr?.status || 'playing';
       const absent = room.absentSince[p.id];
       const badge = st === 'finished' ? `<i class="pb ok">${icon('check', { size: 12, sw: 3 })}</i>` : st !== 'playing' ? `<i class="pb bad">${icon('close', { size: 11, sw: 3 })}</i>` : `<i class="pb num">${pr?.clicks ?? 0}</i>`;
-      return `<span class="ps ${p.id === room.me.id ? 'me' : ''} ${absent ? 'absent' : ''}" title="${esc(room.label(p))} · ${STATUS_LABEL[st]}">${avatarBadge(p, 42)}${badge}</span>`;
+      return `<span class="ps ${p.id === room.me.id ? 'me' : ''} ${absent ? 'absent' : ''}" data-pid="${esc(p.id)}" title="${esc(room.label(p))} · ${STATUS_LABEL[st]}">${avatarBadge(p, 42)}${badge}</span>`;
     }).join('');
+    walkieUi?.decorate();
   };
+  let walkieUi = null;
 
   // ---------- article ----------
   async function show(title, { scroll = true } = {}) {
@@ -318,6 +321,7 @@ export default function playScreen(app) {
   }
 
   // ---------- init ----------
+  if (room) walkieUi = mountWalkie(app.querySelector('#strip') || app, room, { where: 'play' });
   updateHud(); renderCrumbs(); renderStrip();
   show(g.current, { scroll: false });
   if (g.status !== 'playing') end(g.status === 'finished' ? 'arrived' : g.status);
@@ -328,6 +332,7 @@ export default function playScreen(app) {
     alive = false;
     clearInterval(timerId); clearInterval(progressBeat);
     offRoom?.();
+    walkieUi?.destroy();
     window.removeEventListener('keydown', onKey);
     gameApi.onBack = null;
     offLeave();

@@ -15,4 +15,19 @@ function updateMode({ isPackaged, platform, appImage }) {
   return 'auto';
 }
 
-module.exports = { SITE, SITE_ORIGIN, isSiteUrl, isExternalHttp, updateMode };
+/**
+ * Permission policy for the app window: the game site may use the microphone (walkie-talkie, audio only)
+ * and write to the clipboard; everything else – and anything requested by another origin – is denied.
+ */
+const SITE_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen']);
+function allowPermission(permission, url, details = {}) {
+  if (!isSiteUrl(url)) return false;
+  if (permission === 'media') {
+    const types = details.mediaTypes || [];
+    // audio only (no camera, no screen capture); a check without media types is the "audio" probe
+    return types.every((t) => t === 'audio') && (details.mediaType === undefined || details.mediaType === 'audio' || details.mediaType === '');
+  }
+  return SITE_PERMISSIONS.has(permission);
+}
+
+module.exports = { SITE, SITE_ORIGIN, isSiteUrl, isExternalHttp, updateMode, allowPermission };

@@ -1,8 +1,8 @@
 // Electron shell for מרוץ ויקי – loads the live site so game updates arrive instantly.
-const { app, BrowserWindow, shell, ipcMain, nativeTheme, Menu } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, nativeTheme, Menu, session } = require('electron');
 const path = require('node:path');
 
-const { SITE, isSiteUrl, isExternalHttp, updateMode } = require('./lib.cjs');
+const { SITE, isSiteUrl, isExternalHttp, updateMode, allowPermission } = require('./lib.cjs');
 const crash = require('./crash-reporter.cjs');
 
 // crash reports: only in packaged builds, never in automated smoke tests
@@ -71,6 +71,9 @@ function initAutoUpdate() {
 }
 
 app.whenReady().then(() => {
+  // microphone (walkie-talkie) only for the game's origin; every other permission request is denied
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => callback(allowPermission(permission, details?.requestingUrl || wc?.getURL(), details)));
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => allowPermission(permission, details?.requestingUrl || origin || wc?.getURL(), details));
   createWindow();
   initAutoUpdate();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

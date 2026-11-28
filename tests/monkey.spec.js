@@ -12,7 +12,7 @@ const WEIRD = ['', ' ', 'א', '😀😀😀', '<img src=x onerror=alert(1)>', '"
 const BACKUPS = ['{}', 'not json', '{"app":"merotz-wiki","kv":{"profile":5}}',
   '{"app":"merotz-wiki","v":1,"kv":{"profile":{"name":"גיבוי","id":"x"}},"games":[{"id":"1","ts":1}]}'];
 const HASHES = ['/', '/modes', '/setup?ctx=solo', '/setup?ctx=room', '/stats', '/stats?tab=history', '/stats?tab=ach', '/settings', '/campaign', '/daily',
-  '/join', '/join?code=12', '/room?code=abcd', '/results', '/play', '/pregame', '/nope', '/offline', '/modes?ctx=room'];
+  '/join', '/join?code=12', '/room?code=abcd', '/room?code=4242&create=1', '/room?code=4242&create=1', '/results', '/play', '/pregame', '/nope', '/offline', '/modes?ctx=room'];
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -32,9 +32,15 @@ for (const seed of SEEDS) {
       const roll = r();
       let act = '';
       try {
-        if (roll < 0.03) { act = 'back'; await page.goBack({ timeout: 1500 }).catch(() => {}); }
+        if (i % 400 === 100) { act = 'goto room (walkie)'; await page.evaluate((c) => { location.hash = `#/room?code=${c}&create=1`; }, String(4000 + i)); }
+        else if (roll < 0.03) { act = 'back'; await page.goBack({ timeout: 1500 }).catch(() => {}); }
         else if (roll < 0.05) { const h = pick(HASHES); act = `goto ${h}`; await page.evaluate((h) => { location.hash = '#' + h; }, h); }
-        else if (roll < 0.07) { const k = pick(['Escape', 'Enter', 'Tab', 'Alt+ArrowLeft', 'Control+f', 'Backspace']); act = `key ${k}`; await page.keyboard.press(k); }
+        else if (roll < 0.10 && await page.locator('.wk-mic').count()) {
+          // walkie-talkie: hold the mic for a random time, or send a reaction
+          if (r() < 0.6) { const ms = Math.floor(r() * 2500); act = `hold mic ${ms}ms`; const b = await page.locator('.wk-mic').boundingBox(); if (b) { await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); } }
+          else { act = 'reaction'; await page.click('.wk-react-toggle', { timeout: 600 }); await page.locator('.wk-react').nth(Math.floor(r() * 6)).click({ timeout: 600 }); }
+        }
+        else if (roll < 0.12) { const k = pick(['Escape', 'Enter', 'Tab', 'Alt+ArrowLeft', 'Control+f', 'Backspace']); act = `key ${k}`; await page.keyboard.press(k); }
         else {
           // one in-page query: pick a random visible clickable element (articles have hundreds of links)
           const target = await page.evaluate((rnd) => {

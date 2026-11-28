@@ -12,6 +12,8 @@ import { openExternal } from '../lib/platform.js';
 import { play } from '../lib/sound.js';
 import { attachRoom } from '../room-coordinator.js';
 import { transportKind } from '../lib/transport.js';
+import { mountWalkie, voiceToggleHtml } from './walkie-ui.js';
+import { walkieFor } from '../lib/walkie.js';
 
 export const inviteUrl = (code) => `${SITE_URL}?room=${code}`;
 
@@ -79,7 +81,7 @@ export default async function lobby(app, q) {
       </section>
       ${midRound ? `<div class="banner">${icon('hourglass')} סיבוב בעיצומו – תצטרפו אוטומטית לסיבוב הבא</div>` : ''}
       <section class="slots" aria-label="שחקנים">
-        ${slots.map((p, i) => p ? `<div class="slot filled" style="--pc:${colorHex(p.color)}">
+        ${slots.map((p, i) => p ? `<div class="slot filled" data-pid="${esc(p.id)}" style="--pc:${colorHex(p.color)}">
             <span class="slot-name">${p.id === room.hostId ? `${icon('crown', { size: 20 })} ` : ''}${esc(room.label(p))}${p.id === room.me.id ? ' <small>(את/ה)</small>' : ''}${midRound && room.round?.players.some((x) => x.id === p.id) ? ` <small>· ${STATUS_LABEL[room.progress[p.id]?.status || 'playing']}</small>` : ''}</span>
             ${avatarBadge(p, 46, 'slot-av')}<b class="slot-num num">${i + 1}</b>
           </div>` : `<div class="slot empty"><span class="slot-name">ממתין...</span><b class="slot-num num">${i + 1}</b></div>`).join('')}
@@ -92,6 +94,7 @@ export default async function lobby(app, q) {
         </span>
         <span class="settings-rules muted small">${s.allowBack ? 'חזרה מותרת (+1)' : 'בלי חזרה'} · ${s.allowFind ? 'חיפוש בערך מותר' : 'בלי חיפוש בערך'}</span>
       </button>
+      ${voiceToggleHtml(walkieFor(room).playEnabled)}
       ${st?.msg ? `<p class="center muted">${esc(st.msg)}</p>` : ''}
       <div class="sticky-cta">
         ${isHost ? `<button class="btn primary rect" id="start" ${room.busy || midRound ? 'disabled' : ''}>${room.busy ? '<span class="spinner sm"></span> בוחר זוג…' : 'התחל'}</button>`
@@ -99,6 +102,11 @@ export default async function lobby(app, q) {
       </div>
     </main>`;
     app.querySelector('[data-back]').onclick = leave;
+    app.querySelector('#voice-play').onchange = (e) => {
+      walkieFor(room).playEnabled = e.target.checked;
+      e.target.closest('.voice-row').querySelector('.ic-wrap').innerHTML = icon(e.target.checked ? 'volume' : 'volumeOff');
+    };
+    walkieUi?.decorate();
     app.querySelector('#copy').onclick = async () => { await copyText(`${code}\n${inviteUrl(code)}`); toast('הקוד והקישור הועתקו'); };
     app.querySelector('#wa').onclick = () => openExternal(`https://wa.me/?text=${encodeURIComponent(`בואו לשחק איתי מרוץ ויקי! קוד החדר: ${code}\n${inviteUrl(code)}`)}`);
     if (isHost) {
@@ -120,6 +128,8 @@ export default async function lobby(app, q) {
     if (type === 'joined') play('join');
     if (['change', 'presence', 'progress', 'status'].includes(type)) render();
   });
+  let walkieUi = null;
   render();
-  return () => off();
+  walkieUi = mountWalkie(app, room, { where: 'lobby' });
+  return () => { off(); walkieUi?.destroy(); };
 }

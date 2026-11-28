@@ -255,6 +255,12 @@ export class Room {
         if (this.connected && this._isOverflow()) this.emit('full');
         break;
       }
+      case 'vtalk':
+      case 'vpart':
+      case 'react':
+        // walkie-talkie / reactions: handled by the room's walkie engine (src/lib/walkie.js)
+        if (typeof m.from === 'string') this.emit(m.type, m);
+        break;
       case 'bye':
         this.leftIds.add(m.from);
         this.emit('progress');
@@ -438,6 +444,7 @@ export class Room {
     try { localStorage.removeItem(SESSION_KEY); sessionStorage.removeItem(SESSION_KEY); } catch {}
     activeRoomId = null;
     await this.t?.close();
+    this.emit('left');
     this.listeners.clear();
   }
 }

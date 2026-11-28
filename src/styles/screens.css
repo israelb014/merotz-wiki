@@ -372,3 +372,44 @@
 .code-actions .btn { white-space: nowrap; padding: 0 10px; gap: 6px; font-size: 15px; }
 .lobby .settings-card { margin-bottom: 8px; }
 @media (max-width: 400px) { .hud-ring .ring { transform: scale(.9); margin: -4px; } }
+
+/* ---------- walkie-talkie + reactions (rooms) ---------- */
+.walkie { position: fixed; z-index: 25; inset-inline-end: 14px; bottom: calc(108px + var(--safe-b)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.walkie.in-play { bottom: calc(96px + var(--safe-b)); }
+.walkie > * { pointer-events: auto; }
+.wk-buttons { display: flex; align-items: center; gap: 10px; }
+.wk-status { max-width: min(78vw, 360px); padding: 7px 14px; border-radius: var(--pill); background: var(--navy); color: var(--on-navy); font-weight: 600; font-size: 15px; box-shadow: var(--shadow-lg); animation: pop-in .25s var(--ease) both; }
+.wk-status[hidden] { display: none; }
+.wk-mic { position: relative; width: 76px; height: 76px; border-radius: 50%; border: 0; padding: 0; display: grid; place-items: center; background: var(--primary); color: var(--on-primary); box-shadow: var(--shadow-lg); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; transition: transform .15s var(--ease), background .2s; }
+.wk-mic:active, .wk-mic.recording { transform: scale(1.08); }
+.wk-mic.recording { background: var(--danger); }
+.wk-mic.disabled, .wk-mic.unavailable { background: var(--card-2); color: var(--ink-3); box-shadow: var(--shadow); }
+.wk-ic { position: relative; z-index: 1; display: grid; }
+.wk-ring { position: absolute; inset: -4px; width: calc(100% + 8px); height: calc(100% + 8px); transform: rotate(-90deg); pointer-events: none; }
+.wk-ring circle { fill: none; stroke-width: 5; }
+.wk-track { stroke: transparent; }
+.wk-mic.recording .wk-track { stroke: color-mix(in srgb, var(--danger) 25%, transparent); }
+.wk-bar { stroke: var(--danger); stroke-linecap: round; transition: stroke-dashoffset .1s linear; }
+.wk-react-toggle { width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); display: grid; place-items: center; box-shadow: var(--shadow); cursor: pointer; }
+.wk-react-toggle[aria-expanded="true"] { color: var(--primary); border-color: var(--primary); }
+.wk-react-row { display: flex; gap: 4px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--pill); box-shadow: var(--shadow-lg); animation: pop-in .2s var(--ease) both; }
+.wk-react-row[hidden] { display: none; }
+.wk-react { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; font-size: 26px; line-height: 1; cursor: pointer; transition: transform .12s var(--ease), background .15s; }
+.wk-react:hover { background: var(--line-2); }
+.wk-react:active { transform: scale(1.25); }
+/* avatars: talking (recording) blinks, playing glows, muted dims */
+[data-pid] { position: relative; }
+.wk-talking .av, .slot.wk-talking .slot-av { animation: wk-blink 0.9s ease-in-out infinite; }
+.wk-playing .av, .slot.wk-playing .slot-av { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--success); }
+@keyframes wk-blink { 0%, 100% { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--danger); } 50% { box-shadow: 0 0 0 3px var(--card), 0 0 0 6px transparent; } }
+.wk-muted .av, .slot.wk-muted .slot-av { opacity: .55; }
+.slot.wk-muted .slot-name::after { content: " · מושתק"; font-size: 14px; font-weight: 500; opacity: .8; }
+.reaction-float { position: fixed; z-index: 60; font-size: 34px; line-height: 1; pointer-events: none; transform: translate(-50%, -20%); animation: wk-float 2s ease-out forwards; }
+@keyframes wk-float { 0% { opacity: 0; transform: translate(-50%, 0) scale(.6); } 15% { opacity: 1; transform: translate(-50%, -40%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -260%) scale(1); } }
+.voice-row { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 12px 16px; cursor: pointer; }
+.voice-row .sub { display: block; }
+@media (prefers-reduced-motion: reduce) { .wk-talking .av, .slot.wk-talking .slot-av { animation: none; box-shadow: 0 0 0 3px var(--card), 0 0 0 6px var(--danger); } }
+/* room screens with the floating walkie: keep content clear of it */
+body:has(.walkie.in-lobby) .screen.lobby { padding-bottom: 150px; }
+body:has(.walkie.in-lobby) .screen.lobby .sticky-cta { padding-inline-end: 196px; }
+body:has(.walkie.in-play) .article-shell { padding-bottom: 110px; }

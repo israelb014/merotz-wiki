@@ -6,9 +6,18 @@ import { readFileSync } from 'node:fs';
 const manifest = readFileSync(new URL('../../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
 const gradle = readFileSync(new URL('../../android/app/build.gradle', import.meta.url), 'utf8');
 
-test('Android permissions: only INTERNET and VIBRATE (no runtime/dangerous permissions)', () => {
+test('Android permissions: INTERNET, VIBRATE, and the microphone for the walkie-talkie (nothing else)', () => {
   const perms = [...manifest.matchAll(/uses-permission android:name="([^"]+)"/g)].map((m) => m[1]).sort();
-  assert.deepEqual(perms, ['android.permission.INTERNET', 'android.permission.VIBRATE']);
+  assert.deepEqual(perms, ['android.permission.INTERNET', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.RECORD_AUDIO', 'android.permission.VIBRATE']);
+  assert.doesNotMatch(manifest, /CAMERA|LOCATION|READ_EXTERNAL/);
+});
+
+test('WebView permission requests go through the origin-restricted client', () => {
+  const main = readFileSync(new URL('../../android/app/src/main/java/com/ibfix/merotzwiki/MainActivity.java', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../../android/app/src/main/java/com/ibfix/merotzwiki/GameWebChromeClient.java', import.meta.url), 'utf8');
+  assert.match(main, /setWebChromeClient\(new GameWebChromeClient\(bridge\)\)/);
+  assert.match(client, /MediaPermissionPolicy\.allowedResources/);
+  assert.match(client, /request\.deny\(\)/);
 });
 
 test('App Links: invite links open the app, only on the game path', () => {
