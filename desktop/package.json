@@ -1,7 +1,7 @@
 {
   "name": "merotz-wiki",
   "productName": "Merotz Wiki",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "מרוץ ויקי – מרוץ בין ערכים בוויקיפדיה העברית",
   "main": "main.cjs",
   "author": {

@@ -448,3 +448,13 @@ export class Room {
     this.listeners.clear();
   }
 }
+
+/** Max wait for the previous room to disconnect when switching rooms; after that it keeps closing in the background. */
+export const LEAVE_WAIT_MS = 2000;
+/** room.leave(), but resolve after at most `ms` (slow / broken network must not block the next screen). Never rejects. */
+export function leaveWithin(room, ms = LEAVE_WAIT_MS) {
+  const done = Promise.resolve().then(() => room.leave()).catch(() => {});
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
+  return Promise.race([done, timeout]).finally(() => clearTimeout(timer));
+}

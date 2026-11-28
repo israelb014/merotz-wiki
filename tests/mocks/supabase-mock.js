@@ -26,6 +26,7 @@ export class RealtimeHub {
     this.connections = [];     // {tag, at}
     this.dropRate = 0;         // probability of dropping a broadcast to one receiver (flaky network)
     this.dropFilter = null;    // ({topic, event, payload, tag}) => true to drop a broadcast entirely (lost message)
+    this.delayFilter = null;   // ({topic, event, payload, tag}) => ms to hold a frame before handling it (slow network)
   }
 
   _send(c, arr) { try { c.ws.send(JSON.stringify(arr)); } catch {} }
@@ -68,6 +69,12 @@ export class RealtimeHub {
     if (typeof raw === 'string') { const [join_ref, ref, topic, event, payload] = JSON.parse(raw); m = { join_ref, ref, topic, event, payload }; }
     else m = decodeBinaryPush(raw);
     if (!m) return;
+    const delay = this.delayFilter?.({ topic: m.topic, event: m.event, payload: m.payload, tag: c.tag }) || 0;
+    if (delay > 0) { setTimeout(() => { if (this.clients.get(cid) === c) this._handle(cid, c, m); }, delay); return; }
+    this._handle(cid, c, m);
+  }
+
+  _handle(cid, c, m) {
     const reply = (response = {}, status = 'ok') => this._send(c, [m.join_ref, m.ref, m.topic, 'phx_reply', { status, response }]);
     switch (m.event) {
       case 'heartbeat': return reply();

@@ -4,7 +4,7 @@ import { go, navToken } from '../lib/router.js';
 import { appBar, confirmDialog, toast } from '../lib/ui.js';
 import { MODES, catName, diffName, STATUS_LABEL } from '../lib/modes.js';
 import { MAX_PLAYERS, SITE_URL } from '../config.js';
-import { Room } from '../lib/room.js';
+import { Room, leaveWithin, LEAVE_WAIT_MS } from '../lib/room.js';
 import { state } from '../lib/store.js';
 import { ctx } from '../app.js';
 import { copyText } from '../lib/share.js';
@@ -34,9 +34,15 @@ export default async function lobby(app, q) {
   if (q.full === '1') { showError(app, code, 'full'); return; }
 
   if (!ctx.room || ctx.room.code !== code) {
-    if (ctx.room) { await ctx.room.leave(); ctx.room = null; }
+    // "connecting" first: never a blank screen while the previous room disconnects
     app.innerHTML = `<main class="screen">${appBar({ title: 'חדר משחק', navy: true })}<div class="center mt-l"><div class="spinner"></div><p class="muted">מתחבר לחדר ${esc(code)}…</p></div></main>`;
     app.querySelector('[data-back]').onclick = () => go('/', { replace: true });
+    if (ctx.room) {
+      const prev = ctx.room;
+      ctx.room = null; // its events are ignored from now on (room-coordinator checks ctx.room)
+      await leaveWithin(prev, LEAVE_WAIT_MS); // slow network: carry on after 2s, the old room keeps closing in the background
+      if (navToken() !== token) return;
+    }
     const room = new Room({ code, profile: state.profile, create: q.create === '1' });
     room.defaultSettings = { allowBack: state.settings.allowBack, allowFind: state.settings.allowFind };
     try {
