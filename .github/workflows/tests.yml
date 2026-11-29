@@ -6,7 +6,9 @@ name: Tests
 on:
   push:
     branches-ignore: [main]
+    paths-ignore: ['**.md']   # docs-only pushes (STATUS.md, qa/*.md) run no tests
   pull_request:
+    paths-ignore: ['**.md']
   workflow_call:
   workflow_dispatch:
 

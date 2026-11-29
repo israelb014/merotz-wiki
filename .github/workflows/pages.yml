@@ -3,6 +3,7 @@ name: Deploy site (GitHub Pages)
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md']   # docs-only pushes do not test or redeploy the site
   workflow_dispatch:
 
 permissions:
