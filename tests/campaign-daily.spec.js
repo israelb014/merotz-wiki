@@ -75,7 +75,7 @@ test('daily challenge: play today, result shows shortest route, countdown and sp
   // share (no Web Share in desktop Chromium → sheet with text)
   await page.evaluate(() => { delete navigator.share; Object.defineProperty(navigator, 'share', { value: undefined }); });
   await page.click('#share');
-  const text = await page.locator('.share-pre').textContent();
+  const text = await page.locator('.share-msg').textContent();
   expect(text).toContain('אתגר יומי');
   expect(text).toContain('◉');
   for (const t of d.path) expect(text).not.toContain(t);

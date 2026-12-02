@@ -136,10 +136,10 @@ test('results: share sheet (WhatsApp + copy), home, history entry', async ({ pag
   await clickLink(page, 'טחינה');
   await expect(page.locator('.res-hero.win')).toBeVisible({ timeout: 10_000 });
   await page.click('#share');
-  await expect(page.locator('.share-pre')).toContainText('מ־חומוס אל טחינה');
+  await expect(page.locator('.share-msg')).toContainText('מ־חומוס אל טחינה');
   await page.click('.sheet [data-act="copy"]');
-  await expect(page.locator('.toast').last()).toContainText('הועתק');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('מרוץ ויקי');
+  await expect(page.locator('.toast').last()).toContainText('הקישור הועתק');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://israelb014.github.io/merotz-wiki/download/');
   await page.click('[data-go="/"]');
   await expect(page.locator('.home')).toBeVisible();
 });

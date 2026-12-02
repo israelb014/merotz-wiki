@@ -35,3 +35,20 @@ test('crash reporting topic comes from config/crash-reporting.json (BuildConfig)
   assert.match(gradle, /config\/crash-reporting\.json/);
   assert.match(gradle, /buildConfigField "String", "NTFY_TOPIC"/);
 });
+
+test('App Links: short links https://ib-fix.com/wiki/… open the app (verified, own filter, only /wiki)', () => {
+  assert.match(manifest, /android:host="ib-fix\.com" android:pathPrefix="\/wiki"/);
+  assert.equal((manifest.match(/android:autoVerify="true"/g) || []).length, 2);
+  assert.doesNotMatch(manifest, /android:host="ib-fix\.com"(?! android:pathPrefix="\/wiki")/); // never the whole domain
+});
+
+test('native share: @capacitor/share is a dependency and wired into the Android build', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  const core = pkg.dependencies['@capacitor/core'].replace(/^\^/, '').split('.')[0];
+  assert.ok(pkg.dependencies['@capacitor/share'], '@capacitor/share in dependencies');
+  assert.equal(pkg.dependencies['@capacitor/share'].replace(/^\^/, '').split('.')[0], core, 'same major as @capacitor/core');
+  const settings = readFileSync(new URL('../../android/capacitor.settings.gradle', import.meta.url), 'utf8');
+  const build = readFileSync(new URL('../../android/app/capacitor.build.gradle', import.meta.url), 'utf8');
+  assert.match(settings, /include ':capacitor-share'/);
+  assert.match(build, /implementation project\(':capacitor-share'\)/);
+});

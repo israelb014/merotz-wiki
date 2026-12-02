@@ -7,6 +7,7 @@ import { openOverlay } from '../lib/ui.js';
 import { desktop, isNative } from '../lib/platform.js';
 import { randomCode } from '../lib/room.js';
 import { STATUS_LABEL } from '../lib/modes.js';
+import { shareGame } from '../lib/share.js';
 
 export function logo() {
   return `<div class="logo" aria-label="מרוץ ויקי">
@@ -25,7 +26,10 @@ export default async function home(app) {
   app.innerHTML = `
   <main class="screen home">
     <div class="home-top">
-      <button class="icon-btn" data-go="/stats" aria-label="סטטיסטיקה והישגים">${icon('chart', { size: 30 })}</button>
+      <span class="home-top-g">
+        <button class="icon-btn" data-go="/stats" aria-label="סטטיסטיקה והישגים">${icon('chart', { size: 30 })}</button>
+        <button class="icon-btn" id="share-game" aria-label="שתף את המשחק">${icon('share', { size: 28 })}</button>
+      </span>
       <button class="me-chip" data-go="/settings" aria-label="פרופיל">${p ? `<span class="av" style="--av:var(--pc)">${icon(p.avatar, { size: 18, sw: 1.7 })}</span><span>${esc(p.name)}</span>` : ''}</button>
       <button class="icon-btn" data-go="/settings" aria-label="הגדרות">${icon('gear', { size: 30 })}</button>
     </div>
@@ -56,6 +60,7 @@ export default async function home(app) {
   if (p) app.querySelector('.me-chip .av').style.setProperty('--pc', `var(--c-${p.color})`);
 
   on(app, 'click', '[data-go]', (e, t) => go(t.dataset.go));
+  app.querySelector('#share-game').onclick = () => shareGame();
   on(app, 'click', '[data-act="room"]', () => roomSheet());
 
   // daily card

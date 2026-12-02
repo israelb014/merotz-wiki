@@ -22,6 +22,14 @@ test('isSiteUrl: only the game site stays in the window', () => {
   assert.equal(lib.isSiteUrl('not a url'), false);
 });
 
+test('isExternalLink: web pages and mailto (share by email) – nothing else', () => {
+  for (const u of ['https://wa.me/?text=x', 'https://t.me/share/url?url=a&text=b', 'mailto:?subject=%D7%9E&body=x']) assert.equal(lib.isExternalLink(u), true, u);
+  for (const u of ['file:///etc/passwd', 'javascript:alert(1)', 'mailto:a b', 'ms-settings:', 'smb://host/x', '', undefined]) assert.equal(lib.isExternalLink(u), false, String(u));
+  const main = readFileSync(new URL('../../desktop/main.cjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(main, /isExternalHttp\(url\)/); // every path to shell.openExternal uses the same check
+  assert.equal((main.match(/isExternalLink\(url\)\) shell\.openExternal/g) || []).length, 3);
+});
+
 test('isExternalHttp: only http(s) URLs go to the system browser', () => {
   assert.equal(lib.isExternalHttp('https://wa.me/?text=x'), true);
   assert.equal(lib.isExternalHttp('file:///etc/passwd'), false);

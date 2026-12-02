@@ -1,0 +1,121 @@
+# Deploys the short-link folder to https://ib-fix.com/wiki/ (FTPS, same method as ib-fix.com/father and /loop)
+# and merges the Android App Links statement into https://ib-fix.com/.well-known/assetlinks.json.
+#
+# Touches ONLY: public_html/wiki/** and public_html/.well-known/assetlinks.json (merged, other apps kept).
+# Needs repository secrets (the FTP account's root must be public_html):
+#   IBFIX_FTP_USERNAME, IBFIX_FTP_PASSWORD, and optionally IBFIX_FTP_SERVER (default server252.web-hosting.com).
+# Without them the workflow only runs the tests and says what is missing.
+name: Deploy short links (ib-fix.com/wiki)
+
+on:
+  push:
+    branches: [main]
+    paths: ['ibfix-wiki/**', 'scripts/merge-assetlinks.mjs', '.github/workflows/ibfix.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ibfix-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # re-runs the Pages build so the site switches its share links to ib-fix.com/wiki
+
+env:
+  FTP_SERVER: ${{ secrets.IBFIX_FTP_SERVER || 'server252.web-hosting.com' }}
+  PKG: com.ibfix.merotzwiki
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: PHP syntax + redirect tests (curl with Android / Windows / Linux / iPhone user agents)
+        run: |
+          php -l ibfix-wiki/wiki/index.php
+          node --test tests/unit/ibfix.test.mjs
+
+      - name: Credentials present?
+        id: creds
+        env:
+          U: ${{ secrets.IBFIX_FTP_USERNAME }}
+          P: ${{ secrets.IBFIX_FTP_PASSWORD }}
+        run: |
+          if [ -n "$U" ] && [ -n "$P" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not deployed: add the secrets IBFIX_FTP_USERNAME and IBFIX_FTP_PASSWORD (FTP account with root public_html on ib-fix.com). Until then the game shares GitHub Pages links."
+          fi
+
+      - name: Snapshot of the rest of ib-fix.com (before)
+        if: steps.creds.outputs.ok == '1'
+        run: |
+          for u in https://ib-fix.com/ https://ib-fix.com/father/ https://ib-fix.com/loop/; do
+            echo "$u $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$u")"
+          done | tee before.txt
+
+      - name: Upload /wiki (only this folder)
+        if: steps.creds.outputs.ok == '1'
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ env.FTP_SERVER }}
+          username: ${{ secrets.IBFIX_FTP_USERNAME }}
+          password: ${{ secrets.IBFIX_FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          local-dir: ./ibfix-wiki/wiki/
+          server-dir: ./wiki/
+          dangerous-clean-slate: false
+          log-level: standard
+          exclude: |
+            **/.git*
+            **/.git*/**
+            cache/latest-release.json
+
+      - name: Merge assetlinks.json (App Links) – other apps' entries are kept
+        if: steps.creds.outputs.ok == '1'
+        env:
+          U: ${{ secrets.IBFIX_FTP_USERNAME }}
+          P: ${{ secrets.IBFIX_FTP_PASSWORD }}
+        run: |
+          sudo apt-get install -y -q lftp >/dev/null
+          LFTP="set ftp:ssl-force true; set ftp:ssl-protect-data true; set net:max-retries 2; set net:timeout 20"
+          rm -f existing.json
+          lftp -u "$U,$P" -e "$LFTP; get .well-known/assetlinks.json -o existing.json; bye" "$FTP_SERVER" 2>/dev/null || echo "no existing assetlinks.json – creating it"
+          node scripts/merge-assetlinks.mjs existing.json ibfix-wiki/well-known/assetlinks.json merged.json
+          cat merged.json
+          lftp -u "$U,$P" -e "$LFTP; mkdir -f .well-known; put merged.json -o .well-known/assetlinks.json; bye" "$FTP_SERVER"
+          rm -f existing.json merged.json
+
+      - name: Verify redirects, App Links and that nothing else changed
+        if: steps.creds.outputs.ok == '1'
+        run: |
+          set -e
+          r() { curl -s -o /dev/null --max-time 20 -A "$2" -w '%{http_code} %{redirect_url}' "$1"; }
+          test "$(r https://ib-fix.com/wiki/1234 x)" = "302 https://israelb014.github.io/merotz-wiki/?room=1234"
+          test "$(r https://ib-fix.com/wiki/abcd x)" = "302 https://israelb014.github.io/merotz-wiki/"
+          test "$(r https://ib-fix.com/wiki 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)')" = "302 https://israelb014.github.io/merotz-wiki/"
+          test "$(r https://ib-fix.com/wiki 'Mozilla/5.0 (X11; Linux x86_64)')" = "302 https://israelb014.github.io/merotz-wiki/download/#linux"
+          r https://ib-fix.com/wiki 'Mozilla/5.0 (Linux; Android 14)' | grep -E '^302 https://(github\.com/israelb014/merotz-wiki/releases/download/.+\.apk|israelb014\.github\.io/merotz-wiki/download/)$'
+          r https://ib-fix.com/wiki 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' | grep -E '^302 https://(github\.com/israelb014/merotz-wiki/releases/download/.+\.exe|israelb014\.github\.io/merotz-wiki/download/)$'
+          curl -s -D - -o /dev/null https://ib-fix.com/wiki/1234 | grep -i '^cache-control:.*no-store'
+          test "$(curl -s -o /dev/null -w '%{http_code}' https://ib-fix.com/wiki/cache/latest-release.json)" = "403"
+          curl -sf https://ib-fix.com/.well-known/assetlinks.json | node -e "const a=JSON.parse(require('fs').readFileSync(0,'utf8'));if(!a.some(s=>s.target&&s.target.package_name===process.env.PKG))process.exit(1)"
+          for u in https://ib-fix.com/ https://ib-fix.com/father/ https://ib-fix.com/loop/; do
+            echo "$u $(curl -s -o /dev/null --max-time 20 -w '%{http_code}' "$u")"
+          done > after.txt
+          diff before.txt after.txt && echo "rest of ib-fix.com unchanged"
+          FP=$(node -e "console.log(require('./ibfix-wiki/well-known/assetlinks.json')[0].target.sha256_cert_fingerprints[0])")
+          CHECK=$(curl -s "https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://ib-fix.com&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=$PKG&target.android_app.certificate.sha256_fingerprint=$FP")
+          echo "Google Digital Asset Links: $CHECK"
+          echo "$CHECK" | grep -q '"linked": true' || echo "::warning::Google does not confirm the App Link yet (it caches assetlinks.json) – re-run this workflow later to check"
+
+      - name: Switch the site's share links to ib-fix.com/wiki
+        if: steps.creds.outputs.ok == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

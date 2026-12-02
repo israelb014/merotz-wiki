@@ -2,6 +2,7 @@
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { ASSET, RELEASES_URL } from '../config.js';
+import { roomFromUrl, gameLink } from './links.js';
 import { openOverlay } from './ui.js';
 import { icon } from './icons.js';
 
@@ -34,9 +35,9 @@ export function initBackButton(handler) {
   App.addListener('backButton', () => { if (!handler()) App.exitApp(); });
 }
 
-/** Deep links: https://israelb014.github.io/merotz-wiki/?room=1234 */
+/** Deep links (Android App Links): https://ib-fix.com/wiki/1234 · https://israelb014.github.io/merotz-wiki/?room=1234 */
 export function initDeepLinks(onRoom) {
-  const parse = (url) => { try { const u = new URL(url); const c = u.searchParams.get('room'); if (c && /^\d{4}$/.test(c)) onRoom(c); } catch {} };
+  const parse = (url) => { const c = roomFromUrl(url); if (c) onRoom(c); };
   if (!isNative()) return;
   App.addListener('appUrlOpen', ({ url }) => parse(url));
   App.getLaunchUrl().then((r) => r?.url && parse(r.url)).catch(() => {});
@@ -44,7 +45,8 @@ export function initDeepLinks(onRoom) {
 
 export function openExternal(url) {
   if (desktop()?.openExternal) return desktop().openExternal(url);
-  if (isNative()) { location.href = url; return; } // non-app URLs open in the system browser
+  if (isNative()) { location.href = url; return; } // non-app URLs (and mailto:) open outside the app
+  if (/^mailto:/i.test(url)) { const a = document.createElement('a'); a.href = url; a.click(); return; } // mail app, no empty tab
   window.open(url, '_blank', 'noopener');
 }
 
@@ -84,4 +86,23 @@ export function showBanner(text, cta, url) {
   bannerEl.querySelector('.btn').onclick = () => (typeof url === 'function' ? url() : openExternal(url || RELEASES_URL));
   bannerEl.querySelector('.icon-btn').onclick = () => { bannerEl.remove(); };
   document.body.appendChild(bannerEl);
+}
+
+/** Mobile browser on Android (not inside the apps, never on desktop): slim, dismissible "get the app" banner on top. */
+export const APP_BANNER_KEY = 'mw-app-banner-off';
+export function initAppBanner() {
+  if (isNative() || desktop() || !/Android/i.test(navigator.userAgent)) return;
+  try { if (localStorage.getItem(APP_BANNER_KEY)) return; } catch {}
+  if (document.querySelector('.app-banner')) return;
+  const b = document.createElement('div');
+  b.className = 'app-banner';
+  b.setAttribute('role', 'region');
+  b.setAttribute('aria-label', 'הורדת האפליקציה');
+  b.innerHTML = `<a class="app-banner-link" href="${gameLink()}" target="_blank" rel="noopener"><span class="app-banner-ic">${icon('android', { size: 18 })}</span><span class="grow">להורדת האפליקציה</span>${icon('download', { size: 18 })}</a>
+    <button class="app-banner-x" aria-label="סגירת הבאנר">${icon('close', { size: 18 })}</button>`;
+  b.querySelector('.app-banner-x').onclick = () => {
+    try { localStorage.setItem(APP_BANNER_KEY, '1'); } catch {}
+    b.remove();
+  };
+  document.body.prepend(b);
 }

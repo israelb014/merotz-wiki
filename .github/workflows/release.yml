@@ -85,7 +85,10 @@ jobs:
       - name: Verify signature
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BT/apksigner verify --print-certs out/merotz-wiki.apk | head -5
+          $BT/apksigner verify --print-certs out/merotz-wiki.apk | tee certs.txt | head -5
+          # App Links (github.io + ib-fix.com/wiki) only verify if the APK is signed with the key in assetlinks.json
+          WANT=$(node -e "console.log(require('./ibfix-wiki/well-known/assetlinks.json')[0].target.sha256_cert_fingerprints[0].replace(/:/g,'').toLowerCase())")
+          grep -q "SHA-256 digest: $WANT" certs.txt || { echo "::error::APK signing key does not match ibfix-wiki/well-known/assetlinks.json"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: android

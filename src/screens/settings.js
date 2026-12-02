@@ -9,6 +9,7 @@ import { loadJSON } from '../lib/data.js';
 import { shellVersion, isNative, desktop, openExternal } from '../lib/platform.js';
 import { play } from '../lib/sound.js';
 import { vibrate } from '../lib/haptics.js';
+import { shareGame } from '../lib/share.js';
 
 const sw = (key, checked) => `<span class="switch"><input type="checkbox" data-set="${key}" ${checked ? 'checked' : ''} aria-label="${key}"><span></span></span>`;
 
@@ -51,6 +52,7 @@ export default async function settings(app) {
 
     <h2 class="group-title">כללי</h2>
     <div class="card flat list">
+      <button class="list-row" id="share-game"><span class="ic-wrap">${icon('share')}</span><span class="lbl">שתף את המשחק<span class="sub">שלחו לחברים קישור למרוץ ויקי</span></span>${icon('chevronLeft', { size: 18 })}</button>
       <button class="list-row" id="whatsnew"><span class="ic-wrap">${icon('sparkle')}</span><span class="lbl">מה חדש</span>${icon('chevronLeft', { size: 18 })}</button>
       <button class="list-row" id="about"><span class="ic-wrap">${icon('info')}</span><span class="lbl">אודות</span>${icon('chevronLeft', { size: 18 })}</button>
       ${!isNative() && !desktop() ? `<a class="list-row" href="${import.meta.env.BASE_URL}download/"><span class="ic-wrap">${icon('download')}</span><span class="lbl">הורדת האפליקציה<span class="sub">Windows · Linux · Android</span></span>${icon('chevronLeft', { size: 18 })}</a>` : ''}
@@ -71,6 +73,7 @@ export default async function settings(app) {
   app.querySelector('#profile').onclick = () => editProfile(() => settings(app));
   app.querySelector('#whatsnew').onclick = () => cl && showChangelog(cl, true);
   app.querySelector('#about').onclick = showAbout;
+  app.querySelector('#share-game').onclick = () => shareGame();
   app.querySelector('#export').onclick = async () => {
     const data = await exportBackup();
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });

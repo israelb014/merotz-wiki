@@ -15,3 +15,4 @@
 .dl-alt { align-self: flex-start; display: inline-flex; gap: 6px; align-items: center; font-weight: 600; font-size: 15px; padding: 2px 8px; color: var(--primary); text-decoration: none; }
 .dl-rec { font-size: 13px; font-weight: 700; color: var(--primary); padding: 0 8px; }
 .dl-notes ul { padding-inline-start: 20px; line-height: 1.7; }
+.dl-share { margin: 6px auto 4px; max-width: 360px; }

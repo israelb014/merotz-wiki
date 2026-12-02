@@ -3,7 +3,8 @@ import { esc, on, ring, fmtTime, clicksLabel } from '../lib/dom.js';
 import { go } from '../lib/router.js';
 import { appBar, confirmDialog, toast } from '../lib/ui.js';
 import { MODES, STATUS_LABEL } from '../lib/modes.js';
-import { shareText, share } from '../lib/share.js';
+import { shareText, shareResult } from '../lib/share.js';
+import { gameLink } from '../lib/links.js';
 import { routeLine, routeVertical } from './route-view.js';
 import { ctx, recordResult, startPending, soloSettings } from '../app.js';
 import { msToJerusalemMidnight, loadJSON, pickPair, pickForbidden } from '../lib/data.js';
@@ -64,7 +65,7 @@ function soloResults(app, r) {
   if (won) play('star');
   on(app, 'click', '[data-back]', () => go('/', { replace: true }));
   on(app, 'click', '[data-go]', (e, t) => go(t.dataset.go, { replace: true }));
-  app.querySelector('#share').onclick = () => share(shareText(r));
+  app.querySelector('#share').onclick = () => shareResult(shareText(r));
   const again = app.querySelector('#again');
   if (again) again.onclick = async () => {
     const s = { ...soloSettings(), ...r.settings };
@@ -169,8 +170,8 @@ function mpResults(app) {
     </main>`;
     app.querySelector('[data-back]').onclick = leave;
     app.querySelector('#share').onclick = () => {
-      const lines = [`מרוץ ויקי · ${MODES[res.mode]?.name}`, `${room.round.start} ← ${room.round.target}`, ...rk.map((p) => `${p.rank ? `${p.rank}.` : '–'} ${room.label(p)}: ${p.status === 'finished' ? `${clicksLabel(p.clicks)} · ${fmtTime(p.elapsed)}` : STATUS_LABEL[p.status]}`), 'https://israelb014.github.io/merotz-wiki/'];
-      share(lines.join('\n'));
+      const lines = [`מרוץ ויקי · ${MODES[res.mode]?.name}`, `${room.round.start} ← ${room.round.target}`, ...rk.map((p) => `${p.rank ? `${p.rank}.` : '–'} ${room.label(p)}: ${p.status === 'finished' ? `${clicksLabel(p.clicks)} · ${fmtTime(p.elapsed)}` : STATUS_LABEL[p.status]}`), gameLink()];
+      shareResult(lines.join('\n'));
     };
     const again = app.querySelector('#again');
     if (again) again.onclick = async () => {

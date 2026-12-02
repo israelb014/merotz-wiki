@@ -7,6 +7,8 @@ function isSiteUrl(url) {
   try { const u = new URL(url); return u.origin === SITE_ORIGIN && (u.pathname === '/merotz-wiki' || u.pathname.startsWith('/merotz-wiki/')); } catch { return false; }
 }
 const isExternalHttp = (url) => /^https?:\/\//i.test(String(url || ''));
+/** Links the shell hands to the OS: web pages and mail (share sheet "אימייל"). Nothing else (file:, javascript:, custom schemes). */
+const isExternalLink = (url) => isExternalHttp(url) || /^mailto:[^\s]*$/i.test(String(url || ''));
 
 /** Which updater a build uses: electron-updater for exe/AppImage, an in-app banner for .deb, none in dev. */
 function updateMode({ isPackaged, platform, appImage }) {
@@ -30,4 +32,4 @@ function allowPermission(permission, url, details = {}) {
   return SITE_PERMISSIONS.has(permission);
 }
 
-module.exports = { SITE, SITE_ORIGIN, isSiteUrl, isExternalHttp, updateMode, allowPermission };
+module.exports = { SITE, SITE_ORIGIN, isSiteUrl, isExternalHttp, isExternalLink, updateMode, allowPermission };

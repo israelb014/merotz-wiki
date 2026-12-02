@@ -30,6 +30,15 @@
                 <data android:scheme="https" android:host="israelb014.github.io" android:pathPrefix="/merotz-wiki" />
             </intent-filter>
 
+            <!-- App Links: short links https://ib-fix.com/wiki/1234 (room invite → join screen) and https://ib-fix.com/wiki
+                 (verified by https://ib-fix.com/.well-known/assetlinks.json – see ibfix-wiki/) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="ib-fix.com" android:pathPrefix="/wiki" />
+            </intent-filter>
+
         </activity>
 
         <provider

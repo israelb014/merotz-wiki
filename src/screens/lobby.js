@@ -3,19 +3,19 @@ import { esc, on } from '../lib/dom.js';
 import { go, navToken } from '../lib/router.js';
 import { appBar, confirmDialog, toast } from '../lib/ui.js';
 import { MODES, catName, diffName, STATUS_LABEL } from '../lib/modes.js';
-import { MAX_PLAYERS, SITE_URL } from '../config.js';
+import { MAX_PLAYERS } from '../config.js';
 import { Room, leaveWithin, LEAVE_WAIT_MS } from '../lib/room.js';
 import { state } from '../lib/store.js';
 import { ctx } from '../app.js';
-import { copyText } from '../lib/share.js';
-import { openExternal } from '../lib/platform.js';
+import { copyText, shareRoom } from '../lib/share.js';
+import { roomLink } from '../lib/links.js';
 import { play } from '../lib/sound.js';
 import { attachRoom } from '../room-coordinator.js';
 import { transportKind } from '../lib/transport.js';
 import { mountWalkie, voiceToggleHtml } from './walkie-ui.js';
 import { walkieFor } from '../lib/walkie.js';
 
-export const inviteUrl = (code) => `${SITE_URL}?room=${code}`;
+export const inviteUrl = (code) => roomLink(code);
 
 function showError(app, code, kind) {
   const msg = kind === 'full' ? 'החדר מלא' : kind === 'notfound' ? 'החדר לא נמצא' : 'לא הצלחנו להתחבר לחדר';
@@ -77,11 +77,11 @@ export default async function lobby(app, q) {
     app.innerHTML = `<main class="screen lobby">
       ${appBar({ title: 'חדר משחק', navy: true, backLabel: 'יציאה מהחדר' })}
       <section class="card code-card">
-        <div class="code-big num ltr" aria-label="קוד חדר ${code}">${code}</div>
+        <button class="code-big num ltr" id="code-copy" aria-label="קוד חדר ${code} – לחצו להעתקת הקוד">${code}</button>
         <svg class="code-deco" viewBox="0 0 200 40" fill="none" aria-hidden="true"><path d="M10 30h70m40-18 30 14 25-12 25 8" stroke="var(--primary)" stroke-width="2" stroke-linecap="round"/><circle cx="80" cy="30" r="4" fill="var(--card)" stroke="var(--ink)" stroke-width="2"/><circle cx="150" cy="26" r="3" fill="var(--card)" stroke="var(--ink-3)" stroke-width="1.5"/><circle cx="175" cy="14" r="3" fill="var(--card)" stroke="var(--ink-3)" stroke-width="1.5"/></svg>
-        <div class="code-actions">
-          <button class="btn sm rect" id="wa">${icon('whatsapp', { size: 20 })} שתף בוואטסאפ</button>
-          <button class="btn sm rect" id="copy">${icon('copy', { size: 20 })} העתק קוד</button>
+        <p class="code-hint muted small">לחצו על הקוד כדי להעתיק אותו</p>
+        <div class="code-actions one">
+          <button class="btn sm rect" id="share-room">${icon('share', { size: 20 })} שתף הזמנה לחדר</button>
         </div>
         ${transportKind() === 'local' ? '<p class="muted small center" style="margin:8px 0 0">מצב בדיקה מקומי</p>' : ''}
       </section>
@@ -113,8 +113,8 @@ export default async function lobby(app, q) {
       e.target.closest('.voice-row').querySelector('.ic-wrap').innerHTML = icon(e.target.checked ? 'volume' : 'volumeOff');
     };
     walkieUi?.decorate();
-    app.querySelector('#copy').onclick = async () => { await copyText(`${code}\n${inviteUrl(code)}`); toast('הקוד והקישור הועתקו'); };
-    app.querySelector('#wa').onclick = () => openExternal(`https://wa.me/?text=${encodeURIComponent(`בואו לשחק איתי מרוץ ויקי! קוד החדר: ${code}\n${inviteUrl(code)}`)}`);
+    app.querySelector('#code-copy').onclick = async () => { await copyText(code); toast('הקוד הועתק'); };
+    app.querySelector('#share-room').onclick = () => shareRoom(state.profile?.name || room.me?.name, code);
     if (isHost) {
       app.querySelector('#settings').onclick = () => { ctx.roomSettingsDraft = { ...room.settings }; go('/modes', { query: { ctx: 'room' } }); };
       const start = app.querySelector('#start');

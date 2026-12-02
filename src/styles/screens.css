@@ -8,6 +8,7 @@
 /* ===== Home ===== */
 .home { gap: 0; }
 .home-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.home-top-g { display: inline-flex; align-items: center; gap: 2px; }
 .me-chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border-radius: 99px; font-weight: 600; font-size: 15px; color: var(--ink-2); }
 .me-chip .av { width: 30px; height: 30px; }
 .daily-card {
@@ -94,7 +95,11 @@
 
 /* ===== Lobby ===== */
 .code-card { text-align: center; padding: 18px 16px 16px; position: relative; overflow: hidden; }
-.code-big { font-size: 64px; font-weight: 800; letter-spacing: .02em; line-height: 1; position: relative; z-index: 1; }
+.code-big { font-size: 64px; font-weight: 800; letter-spacing: .02em; line-height: 1; position: relative; z-index: 1; display: block; margin: 0 auto; padding: 2px 14px; border-radius: var(--r-sm); color: var(--ink); cursor: copy; transition: background .2s, transform .15s var(--ease); }
+.code-big:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.code-big:active { transform: scale(.96); }
+.code-hint { margin: 2px 0 12px; position: relative; z-index: 1; }
+.code-actions.one { grid-template-columns: 1fr; }
 .code-deco { width: 220px; height: 40px; display: block; margin: -6px auto 10px; }
 .code-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .code-actions .btn { width: 100%; font-size: 16px; }
@@ -413,3 +418,44 @@
 body:has(.walkie.in-lobby) .screen.lobby { padding-bottom: 150px; }
 body:has(.walkie.in-lobby) .screen.lobby .sticky-cta { padding-inline-end: 196px; }
 body:has(.walkie.in-play) .article-shell { padding-bottom: 110px; }
+
+/* ===== share sheet (one component for game / room / results) ===== */
+.share-sheet .share-title { margin: 0 0 10px; }
+.share-msg {
+  white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; padding: 14px 16px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+  font-size: 15px; line-height: 1.5; color: var(--ink-2); max-height: 9.5em; overflow: auto;
+}
+.share-main { display: grid; gap: 10px; }
+.share-opt {
+  display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 0 18px; width: 100%;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r);
+  font-size: 19px; font-weight: 700; text-align: start; transition: transform .15s var(--ease), border-color .2s;
+}
+.share-opt:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); }
+.share-opt:active, .share-app:active { transform: scale(.97); }
+.share-opt.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 32%, transparent); }
+.share-opt .share-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, currentColor 12%, transparent); flex: none; }
+.share-apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+.share-app {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 12px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r);
+  font-size: 14px; font-weight: 600; color: var(--ink-2); transition: transform .15s var(--ease), border-color .2s;
+}
+.share-app:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+.share-app .share-ic { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; color: #fff; background: var(--brand); }
+.share-app.wa { --brand: #1FA855; }
+.share-app.tg { --brand: #2A9ED8; }
+.share-app.em { --brand: var(--primary); }
+.share-sheet .share-main, .share-sheet .share-apps { animation: screen-in .35s var(--ease) both; }
+.share-sheet .share-apps { animation-delay: .05s; }
+@media (prefers-reduced-motion: reduce) { .share-sheet .share-main, .share-sheet .share-apps { animation: none; } }
+
+/* ===== "get the app" banner (Android mobile browser only) ===== */
+.app-banner { display: flex; align-items: center; gap: 4px; padding: calc(4px + var(--safe-t)) 8px 4px 4px; background: var(--navy); color: var(--on-navy); animation: fade-in .3s ease both; }
+.app-banner-link { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 12px; color: inherit; text-decoration: none; font-weight: 700; font-size: 15px; }
+.app-banner-link:active { background: color-mix(in srgb, var(--on-navy) 12%, transparent); }
+.app-banner-ic { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: color-mix(in srgb, var(--on-navy) 16%, transparent); }
+.app-banner-x { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: inherit; flex: none; }
+.app-banner-x:active { background: color-mix(in srgb, var(--on-navy) 12%, transparent); }
+.share-msg .share-url { display: inline-block; max-width: 100%; overflow-wrap: anywhere; color: var(--primary); font-weight: 600; }

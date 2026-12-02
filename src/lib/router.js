@@ -28,6 +28,7 @@ let navSeq = 0;
 export const navToken = () => navSeq;
 
 export async function render() {
+  if (!document.getElementById('app')) return; // pages without the app (download page) also load this module
   const r = parse();
   if (guard) {
     const redirect = guard(r);

@@ -2,7 +2,7 @@
 const { app, BrowserWindow, shell, ipcMain, nativeTheme, Menu, session } = require('electron');
 const path = require('node:path');
 
-const { SITE, isSiteUrl, isExternalHttp, updateMode, allowPermission } = require('./lib.cjs');
+const { SITE, isSiteUrl, isExternalLink, updateMode, allowPermission } = require('./lib.cjs');
 const crash = require('./crash-reporter.cjs');
 
 // crash reports: only in packaged builds, never in automated smoke tests
@@ -39,18 +39,18 @@ function createWindow() {
     if (isMainFrame && code !== -3 /* aborted */ && !url.startsWith('file:')) win.loadFile(path.join(__dirname, 'offline.html'));
   });
   // external links → system browser
-  win.webContents.setWindowOpenHandler(({ url }) => { if (isExternalHttp(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (isExternalLink(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => {
     if (url.startsWith('file:') || isSiteUrl(url)) return;
     e.preventDefault();
-    if (isExternalHttp(url)) shell.openExternal(url);
+    if (isExternalLink(url)) shell.openExternal(url);
   });
   // mouse back button / Alt+Left handled by the web app (with the click rule)
   win.on('app-command', (_e, cmd) => { if (cmd === 'browser-backward') win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'BrowserBack' }); });
   win.loadURL(SITE);
 }
 
-ipcMain.on('mw:open-external', (_e, url) => { if (isExternalHttp(url)) shell.openExternal(url); });
+ipcMain.on('mw:open-external', (_e, url) => { if (isExternalLink(url)) shell.openExternal(url); });
 ipcMain.on('mw:set-theme', (_e, t) => { if (win) win.setBackgroundColor(t === 'dark' ? '#0E1424' : '#F6F3EC'); });
 ipcMain.on('mw:quit-and-install', () => { try { require('electron-updater').autoUpdater.quitAndInstall(true, true); } catch {} });
 ipcMain.handle('mw:update-status', () => updateInfo);

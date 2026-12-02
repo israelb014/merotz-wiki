@@ -1,0 +1,21 @@
+# מרוץ ויקי – short links. Applies to /wiki only (this folder); nothing outside it is touched.
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+# /wiki (no trailing slash) must not get a cached 301 to /wiki/ – index.php answers it directly
+DirectorySlash Off
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # with DirectorySlash Off, mod_rewrite would skip "/wiki" (a directory without the slash) – let it through
+  RewriteOptions AllowNoSlash
+  # the release cache is never served
+  RewriteRule ^cache(/|$) - [F,L]
+  # every path under /wiki (including /wiki itself) goes to index.php, which decides where to redirect
+  RewriteCond %{REQUEST_URI} !/wiki/index\.php$
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+  Header always set Pragma "no-cache"
+</IfModule>

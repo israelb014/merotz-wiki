@@ -3,7 +3,7 @@ name: Deploy site (GitHub Pages)
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']   # docs-only pushes do not test or redeploy the site
+    paths-ignore: ['**.md', 'ibfix-wiki/**']   # docs-only / ib-fix.com-only pushes do not test or redeploy the site
   workflow_dispatch:
 
 permissions:
@@ -36,9 +36,17 @@ jobs:
         run: |
           TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Short links live on ib-fix.com?
+        id: short
+        # share links switch to https://ib-fix.com/wiki only when the short-link folder really redirects rooms to the game
+        run: |
+          GOT=$(curl -s -o /dev/null --max-time 15 -w '%{http_code} %{redirect_url}' https://ib-fix.com/wiki/1234 || true)
+          echo "ib-fix.com/wiki/1234 → $GOT"
+          if [ "$GOT" = "302 https://israelb014.github.io/merotz-wiki/?room=1234" ]; then echo "on=1" >> "$GITHUB_OUTPUT"; else echo "on=0" >> "$GITHUB_OUTPUT"; fi
       - name: Build
         env:
           SHELL_VERSION: ${{ steps.shell.outputs.version }}
+          VITE_SHORT_LINKS: ${{ steps.short.outputs.on }}
         run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

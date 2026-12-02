@@ -11,7 +11,7 @@ import { loadAll, state, save } from './lib/store.js';
 import { route, render, setGuard, go, currentRoute } from './lib/router.js';
 import { applyTheme } from './theme.js';
 import { closeTop, overlayOpen, toast } from './lib/ui.js';
-import { initBackButton, initDeepLinks, checkShellUpdates, desktop, showBanner } from './lib/platform.js';
+import { initBackButton, initDeepLinks, checkShellUpdates, desktop, showBanner, initAppBanner } from './lib/platform.js';
 import { loadJSON } from './lib/data.js';
 import { ctx, resumeSolo } from './app.js';
 import { recentRoomCode } from './lib/room.js';
@@ -94,6 +94,7 @@ async function boot() {
   await render();
 
   initDeepLinks(openRoomLink);
+  initAppBanner();
   initBackButton(() => {
     if (gameApi.onBack) return gameApi.onBack();
     if (overlayOpen()) { closeTop(); return true; }
