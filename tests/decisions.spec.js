@@ -229,15 +229,14 @@ test.describe('decision 4: duplicate names in a room are numbered by join order'
       await expect(p.page.locator('.slot.filled .slot-name')).toHaveText([/^\s*דני(?! \d)/, /דני 2/, /דני 3/], { timeout: 20_000 });
     }
     await expect(C.page.locator('.slot.filled').nth(2)).toContainText('(את/ה)');
-    // a round: podium / routes use the same labels
+    // a round: winner / players use the same labels
     await A.page.click('#settings'); await A.page.click('[data-mode="fewest"]'); await A.page.click('.custom summary');
     await A.page.fill('#cs', 'חומוס'); await A.page.fill('#ct', 'טחינה'); await A.page.click('#next');
     await A.page.click('#start');
     for (const p of [A, B, C]) { await expect(p.page.locator('.play')).toBeVisible({ timeout: 30_000 }); await waitArticle(p.page, 'חומוס'); }
     await clickLink(C.page, 'טחינה');
-    await giveUp(A.page); await giveUp(B.page);
-    for (const p of [A, B, C]) await expect(p.page.locator('.podium .pod-1 .pod-name')).toHaveText('דני 3', { timeout: 20_000 });
-    const heads = await A.page.locator('.route-row-head b').allTextContents();
+    for (const p of [A, B, C]) await expect(p.page.locator('.rr-winner-name')).toHaveText('דני 3', { timeout: 20_000 });
+    const heads = await A.page.locator('.rr-row-head b').allTextContents();
     expect(heads.slice().sort()).toEqual(['דני', 'דני 2', 'דני 3']);
     // the chosen name in each profile stays "דני"
     for (const p of [B, C]) {

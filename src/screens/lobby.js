@@ -33,7 +33,9 @@ export default async function lobby(app, q) {
   const token = navToken();
   if (q.full === '1') { showError(app, code, 'full'); return; }
 
+  let fresh = false;
   if (!ctx.room || ctx.room.code !== code) {
+    fresh = true;
     // "connecting" first: never a blank screen while the previous room disconnects
     app.innerHTML = `<main class="screen">${appBar({ title: 'חדר משחק', navy: true })}<div class="center mt-l"><div class="spinner"></div><p class="muted">מתחבר לחדר ${esc(code)}…</p></div></main>`;
     app.querySelector('[data-back]').onclick = () => go('/', { replace: true });
@@ -58,13 +60,15 @@ export default async function lobby(app, q) {
     attachRoom(room);
   }
   const room = ctx.room;
-  // in a running round (reconnect / browser back): return to the game
-  if (room.phase === 'playing' && room.inRound) { ctx.pending = null; go('/pregame', { replace: true }); return; }
+  // reconnected (reload / app restart) in the middle of a round: wait here and join the next round
+  if (fresh && room.phase === 'playing' && room.inRound) room.sitOut();
+  // in a running round (browser back from the game): return to the game
+  if (room.phase === 'playing' && room.inRound && !room.sittingOut) { ctx.pending = null; go('/pregame', { replace: true }); return; }
 
   let lastSig = '';
   const render = () => {
     if (!app.isConnected) return;
-    const sig = JSON.stringify([room.players.map((p) => [p.id, room.label(p), p.color, p.avatar]), room.hostId, room.settings, room.phase, room.inRound, room.state?.msg, room.busy,
+    const sig = JSON.stringify([room.players.map((p) => [p.id, room.label(p), p.color, p.avatar]), room.hostId, room.settings, room.phase, room.inRound, room.sittingOut, room.state?.msg, room.busy,
       room.phase === 'playing' ? Object.entries(room.progress).map(([k, v]) => [k, v.status]) : 0]);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -72,7 +76,8 @@ export default async function lobby(app, q) {
     const s = room.settings;
     const players = room.players;
     const isHost = room.isHost;
-    const midRound = room.phase === 'playing' && !room.inRound;
+    const midRound = room.phase === 'playing' && (!room.inRound || room.sittingOut);
+    const between = room.phase === 'results';
     const slots = Array.from({ length: MAX_PLAYERS }, (_, i) => players[i] || null);
     app.innerHTML = `<main class="screen lobby">
       ${appBar({ title: 'חדר משחק', navy: true, backLabel: 'יציאה מהחדר' })}
@@ -86,6 +91,7 @@ export default async function lobby(app, q) {
         ${transportKind() === 'local' ? '<p class="muted small center" style="margin:8px 0 0">מצב בדיקה מקומי</p>' : ''}
       </section>
       ${midRound ? `<div class="banner">${icon('hourglass')} סיבוב בעיצומו – תצטרפו אוטומטית לסיבוב הבא</div>` : ''}
+      ${between ? `<div class="banner">${icon('hourglass')} הסיבוב הבא מתחיל בעוד רגע – תצטרפו אליו אוטומטית</div>` : ''}
       <section class="slots" aria-label="שחקנים">
         ${slots.map((p, i) => p ? `<div class="slot filled" data-pid="${esc(p.id)}" style="--pc:${colorHex(p.color)}">
             <span class="slot-name">${p.id === room.hostId ? `${icon('crown', { size: 20 })} ` : ''}${esc(room.label(p))}${p.id === room.me.id ? ' <small>(את/ה)</small>' : ''}${midRound && room.round?.players.some((x) => x.id === p.id) ? ` <small>· ${STATUS_LABEL[room.progress[p.id]?.status || 'playing']}</small>` : ''}</span>
@@ -104,7 +110,7 @@ export default async function lobby(app, q) {
       ${st?.msg ? `<p class="center muted">${esc(st.msg)}</p>` : ''}
       <div class="sticky-cta">
         ${isHost ? `<button class="btn primary rect" id="start" ${room.busy || midRound ? 'disabled' : ''}>${room.busy ? '<span class="spinner sm"></span> בוחר זוג…' : 'התחל'}</button>`
-          : `<button class="btn primary rect" disabled>${midRound ? 'ממתינים לסוף הסיבוב…' : 'ממתינים שהמארח יתחיל…'}</button>`}
+          : `<button class="btn primary rect" disabled>${midRound ? 'ממתינים לסוף הסיבוב…' : between ? 'הסיבוב הבא מתחיל בקרוב…' : 'ממתינים שהמארח יתחיל…'}</button>`}
       </div>
     </main>`;
     app.querySelector('[data-back]').onclick = leave;

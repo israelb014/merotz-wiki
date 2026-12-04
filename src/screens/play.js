@@ -102,7 +102,8 @@ export default function playScreen(app) {
       const st = pr?.status || 'playing';
       const absent = room.absentSince[p.id];
       const badge = st === 'finished' ? `<i class="pb ok">${icon('check', { size: 12, sw: 3 })}</i>` : st !== 'playing' ? `<i class="pb bad">${icon('close', { size: 11, sw: 3 })}</i>` : `<i class="pb num">${pr?.clicks ?? 0}</i>`;
-      return `<span class="ps ${p.id === room.me.id ? 'me' : ''} ${absent ? 'absent' : ''}" data-pid="${esc(p.id)}" title="${esc(room.label(p))} · ${STATUS_LABEL[st]}">${avatarBadge(p, 42)}${badge}</span>`;
+      const w = room.wins(p.id);
+      return `<span class="ps ${p.id === room.me.id ? 'me' : ''} ${absent ? 'absent' : ''}" data-pid="${esc(p.id)}" title="${esc(room.label(p))} · ${STATUS_LABEL[st]} · ${w} ניצחונות">${avatarBadge(p, 42)}${badge}<span class="ps-wins" aria-label="${w} ניצחונות">${icon('crown', { size: 11, sw: 2.4 })}<b class="num">${w}</b></span></span>`;
     }).join('');
     walkieUi?.decorate();
   };
@@ -175,7 +176,7 @@ export default function playScreen(app) {
 
   const roundId = g.meta?.roundId;
   function afterMove() {
-    if (room) { room.sendProgress(g.progress(), roundId); saveActiveGame(room.code, roundId, g.snapshot()); }
+    if (room) { room.trackRoute(roundId, g.path); room.sendProgress(g.progress(), roundId); saveActiveGame(room.code, roundId, g.snapshot()); }
     else if (g.status === 'playing') saveSolo(g); else clearSolo();
     if (!alive) return;
     updateHud(); renderCrumbs(); renderStrip();
@@ -291,7 +292,36 @@ export default function playScreen(app) {
   };
   const timerId = setInterval(tick, 250);
   const progressBeat = room ? setInterval(() => room.sendProgress(g.progress(), roundId), 3000) : null;
-  const offRoom = room?.on((type) => { if (type === 'progress' || type === 'presence' || type === 'change') renderStrip(); });
+  const offRoom = room?.on((type) => {
+    if (type === 'progress' || type === 'presence' || type === 'change') renderStrip();
+    if (type === 'phase' || type === 'change') roundOver();
+  });
+
+  // ---------- room round over (someone else arrived first, or the host's clock ran out) ----------
+  function roundOver() {
+    const res = room.state?.results;
+    if (!alive || room.phase !== 'results' || !res || res.roundId !== roundId) return;
+    const stillHere = () => alive && currentRoute()?.path === '/play';
+    const toResults = (ms) => setTimeout(() => stillHere() && go('/results', { replace: true }), ms);
+    if (ended) return; // my own end (arrived / gave up / …) already moves on
+    if (!res.winnerId || res.winnerId === room.me.id) { g.timeout(); afterMove(); end(g.status === 'finished' ? 'arrived' : 'timeout'); return; }
+    ended = true;
+    g.stop();
+    room.trackRoute(roundId, g.path);
+    saveActiveGame(room.code, roundId, g.snapshot());
+    clearInterval(timerId);
+    closeFind();
+    while (overlayOpen()) closeTop();
+    body.classList.add('links-off');
+    updateHud(); renderStrip();
+    const w = res.ranking.find((p) => p.id === res.winnerId);
+    sfx('fail'); vibrate('error');
+    const overlay = document.createElement('div');
+    overlay.className = 'end-flash lose room-won';
+    overlay.innerHTML = `<div class="end-card"><span class="rw-crown">${icon('crown', { size: 46, sw: 1.6 })}</span><b class="rw-name">${esc(room.label(w) || 'מישהו')} הגיע/ה ליעד!</b><span>הסיבוב נגמר</span></div>`;
+    app.appendChild(overlay);
+    toResults(1800);
+  }
 
   // ---------- end ----------
   async function end(event, title) {
@@ -321,10 +351,11 @@ export default function playScreen(app) {
   }
 
   // ---------- init ----------
-  if (room) walkieUi = mountWalkie(app.querySelector('#strip') || app, room, { where: 'play' });
+  if (room) { walkieUi = mountWalkie(app.querySelector('#strip') || app, room, { where: 'play' }); room.trackRoute(roundId, g.path); }
   updateHud(); renderCrumbs(); renderStrip();
   show(g.current, { scroll: false });
   if (g.status !== 'playing') end(g.status === 'finished' ? 'arrived' : g.status);
+  else if (room) roundOver();
   if (room) { room.sendProgress(g.progress(), roundId); saveActiveGame(room.code, roundId, g.snapshot()); }
   else saveSolo(g); // starting a new game replaces the saved one
 

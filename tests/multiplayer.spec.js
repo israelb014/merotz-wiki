@@ -37,7 +37,7 @@ async function startAndPlay(H, all, start) {
   for (const p of all) { await expect(p.page.locator('.play')).toBeVisible({ timeout: 30_000 }); await waitArticle(p.page, start); }
 }
 
-test('5 players: full round, live strip, podium and routes; privacy of progress messages', async ({ newPlayer, hub }) => {
+test('5 players: full round, live strip, first arrival wins, routes; privacy of progress messages', async ({ newPlayer, hub }) => {
   const c = code();
   const A = await host(newPlayer, c, 'אחת');
   const others = [];
@@ -49,16 +49,17 @@ test('5 players: full round, live strip, podium and routes; privacy of progress 
   for (const p of others) await expect(p.page.locator('.settings-card')).toContainText('חומוס ← שוקולד');
   await startAndPlay(A, all, 'חומוס');
   await expect(A.page.locator('#strip .ps')).toHaveCount(5);
-  // everyone moves to טחינה; players 2..5 arrive, A gives up
+  // players 2..5 move to טחינה (live clicks in everyone's strip); player 2 arrives first and wins the round
   for (const p of others) { await clickLink(p.page, 'טחינה'); await waitArticle(p.page, 'טחינה'); }
-  for (const p of others) await clickLink(p.page, 'שוקולד');
-  await expect(A.page.locator('#strip .pb.ok')).toHaveCount(4, { timeout: 15_000 });
-  await giveUp(A.page);
+  await expect(A.page.locator('#strip .pb.num')).toHaveText(['0', '1', '1', '1', '1'], { timeout: 15_000 });
+  await clickLink(others[0].page, 'שוקולד');
   for (const p of all) {
-    await expect(p.page.locator('.podium .pod-1')).toBeVisible({ timeout: 20_000 });
-    await expect(p.page.locator('.route-row')).toHaveCount(5);
+    await expect(p.page.locator('.rr-winner-name')).toHaveText('שתיים', { timeout: 20_000 });
+    await expect(p.page.locator('.rr-row')).toHaveCount(5);
   }
-  await expect(A.page.locator('.route-row').last()).toContainText('אחת');
+  await A.page.click('#pause'); // keep the result screen while checking stats
+  await expect(A.page.locator('.rr-row', { hasText: 'שלוש' }).locator('.rr-stop')).toContainText('טחינה');
+  await expect(A.page.locator('.rr-row', { hasText: 'אחת' }).locator('.rr-stop')).toContainText('חומוס');
   const prog = hub.log.filter((m) => m.topic === `realtime:room-${c}` && m.payload?.type === 'progress');
   expect(prog.length).toBeGreaterThan(5);
   for (const m of prog) expect(Object.keys(m.payload).sort()).toEqual(['clicks', 'elapsed', 'from', 'roundId', 'status', 'type']);
@@ -80,7 +81,7 @@ test('a 6th player is refused with "החדר מלא" and does not disturb the ro
   await expect.poll(() => hub.presence(`room-${c}`).length, { timeout: 10_000 }).toBe(5);
 });
 
-test('disconnect + reconnect (reload) within 60s keeps the same player; mid-game reload resumes the game', async ({ newPlayer }) => {
+test('disconnect + reconnect (reload) within 60s keeps the same player; a mid-game reload waits for the next round', async ({ newPlayer }) => {
   const c = code();
   const A = await host(newPlayer, c, 'מארחת');
   const B = await joiner(newPlayer, c, 'חוזר');
@@ -94,12 +95,11 @@ test('disconnect + reconnect (reload) within 60s keeps the same player; mid-game
   await startAndPlay(A, [A, B], 'חומוס');
   await clickLink(B.page, 'טחינה'); await waitArticle(B.page, 'טחינה');
   await B.page.reload();
-  await expect(B.page.locator('.play')).toBeVisible({ timeout: 30_000 });
-  await waitArticle(B.page, 'טחינה');
-  await expect(B.page.locator('#clicks b')).toHaveText('1');
-  await clickLink(B.page, 'שוקולד');
+  await expect(B.page.locator('.lobby .banner')).toContainText('תצטרפו אוטומטית לסיבוב הבא', { timeout: 30_000 });
   await giveUp(A.page);
-  for (const p of [A, B]) await expect(p.page.locator('.podium .pod-1')).toContainText('חוזר', { timeout: 20_000 });
+  await expect(A.page.locator('.rr-none')).toBeVisible({ timeout: 20_000 });
+  await expect(A.page.locator('.rr-row', { hasText: 'חוזר' })).toContainText('התנתק');
+  for (const p of [A, B]) await expect(p.page.locator('.play')).toBeVisible({ timeout: 30_000 }); // next round, both in it
 });
 
 test('host leaves in the middle of a round: new host takes over and the round ends without waiting', async ({ newPlayer }) => {
@@ -114,27 +114,27 @@ test('host leaves in the middle of a round: new host takes over and the round en
   await A.context.close();
   await expect(B.page.locator('.toast')).toContainText(/המארח/, { timeout: 15_000 });
   await clickLink(B.page, 'טחינה'); await waitArticle(B.page, 'טחינה'); await clickLink(B.page, 'שוקולד');
-  await giveUp(C.page);
   for (const p of [B, C]) {
-    await expect(p.page.locator('.podium .pod-1')).toContainText('בת', { timeout: 15_000 });
-    await expect(p.page.locator('.route-row')).toHaveCount(3);
+    await expect(p.page.locator('.rr-winner-name')).toHaveText('בת', { timeout: 15_000 });
+    await expect(p.page.locator('.rr-row')).toHaveCount(3);
   }
-  await expect(B.page.locator('.route-row').filter({ hasText: 'מארח' })).toContainText('התנתק');
-  await expect(B.page.locator('#again')).toBeVisible();
+  await expect(B.page.locator('.rr-row').filter({ hasText: 'מארח' })).toContainText('התנתק');
+  await expect(B.page.locator('#pause')).toBeVisible(); // B hosts now
 });
 
-test('two players reach the target in the same second: deterministic ranking, both finished', async ({ newPlayer }) => {
+test('two players reach the target in the same second: one winner, the same on both devices, both arrived', async ({ newPlayer }) => {
   const c = code();
   const A = await host(newPlayer, c, 'ראשון');
   const B = await joiner(newPlayer, c, 'שנייה');
   await setPair(A, 'חומוס', 'טחינה', 'race');
   await startAndPlay(A, [A, B], 'חומוס');
   await Promise.all([clickLink(A.page, 'טחינה'), clickLink(B.page, 'טחינה')]);
-  for (const p of [A, B]) await expect(p.page.locator('.podium .pod-2')).toBeVisible({ timeout: 20_000 });
+  for (const p of [A, B]) await expect(p.page.locator('.rr-winner-name')).toBeVisible({ timeout: 20_000 });
   const names = [];
-  for (const p of [A, B]) names.push([await p.page.locator('.podium .pod-1 .pod-name').textContent(), await p.page.locator('.podium .pod-2 .pod-name').textContent()]);
-  expect(names[0]).toEqual(names[1]); // same ranking on both devices
-  await expect(A.page.locator('.route-row .muted')).toHaveText([/קליק אחד/, /קליק אחד/]);
+  for (const p of [A, B]) names.push([await p.page.locator('.rr-winner-name').textContent(), await p.page.locator('.rr-row-head b').allTextContents()]);
+  expect(names[0]).toEqual(names[1]); // same winner and order on both devices
+  await expect(A.page.locator('.rr-row .rr-clicks')).toHaveText(['קליק אחד', 'קליק אחד']);
+  await expect(A.page.locator('.rr-row .tag')).toHaveText(['ניצח/ה', 'הגיע']);
 });
 
 test('wrong / stale room code: "החדר לא נמצא"; back to join works', async ({ newPlayer }) => {
@@ -167,9 +167,9 @@ test('duplicate player names are both shown and ranked separately', async ({ new
   await setPair(A, 'חומוס', 'טחינה');
   await startAndPlay(A, [A, B], 'חומוס');
   await clickLink(B.page, 'טחינה');
-  await giveUp(A.page);
-  for (const p of [A, B]) await expect(p.page.locator('.route-row')).toHaveCount(2, { timeout: 20_000 });
-  await expect(B.page.locator('.route-row.best')).toBeVisible();
+  for (const p of [A, B]) await expect(p.page.locator('.rr-row')).toHaveCount(2, { timeout: 20_000 });
+  await expect(B.page.locator('.rr-row.won')).toContainText('דני 2');
+  await expect(B.page.locator('.rr-winner-name')).toHaveText('דני 2');
 });
 
 test('a player loses network mid-game, comes back, and is still part of the round', async ({ newPlayer, hub }) => {
@@ -184,8 +184,7 @@ test('a player loses network mid-game, comes back, and is still part of the roun
   await B.setOffline(false);
   await expect(A.page.locator('#strip .ps.absent')).toHaveCount(0, { timeout: 30_000 });
   await clickLink(B.page, 'טחינה'); await waitArticle(B.page, 'טחינה'); await clickLink(B.page, 'שוקולד');
-  await giveUp(A.page);
-  for (const p of [A, B]) await expect(p.page.locator('.podium .pod-1')).toContainText('נופל', { timeout: 30_000 });
+  for (const p of [A, B]) await expect(p.page.locator('.rr-winner-name')).toHaveText('נופל', { timeout: 30_000 });
 });
 
 test('timed room (clock): host-side timeout ends the round for everyone', async ({ newPlayer }) => {
@@ -197,6 +196,7 @@ test('timed room (clock): host-side timeout ends the round for everyone', async 
   await startAndPlay(A, [A, B], 'חומוס');
   for (const p of [A, B]) await p.page.clock.fastForward('02:05');
   for (const p of [A, B]) await p.page.clock.runFor(4000);
-  for (const p of [A, B]) await expect(p.page.locator('.route-row')).toHaveCount(2, { timeout: 30_000 });
-  await expect(A.page.locator('.route-row').first()).toContainText('נגמר הזמן');
+  for (const p of [A, B]) await expect(p.page.locator('.rr-row')).toHaveCount(2, { timeout: 30_000 });
+  await expect(A.page.locator('.rr-none')).toHaveText('אף אחד לא הגיע ליעד');
+  await expect(A.page.locator('.rr-row .tag')).toHaveText(['נגמר הזמן', 'נגמר הזמן']);
 });

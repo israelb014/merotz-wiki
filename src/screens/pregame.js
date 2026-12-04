@@ -47,6 +47,14 @@ export default function pregame(app) {
     six: 'מקסימום 6 קליקים. בקליק השישי חייבים להגיע.',
     forbidden: 'הכי מעט קליקים – בלי לעבור דרך הערך האסור.',
   }[mode.id];
+  // in a room every mode is a race to the target: the first valid arrival wins the round
+  const roomRule = {
+    race: 'עד 10 דקות.',
+    clock: `${p.settings.timeLimit} דקות.`,
+    fewest: 'בלי שעון.',
+    six: 'מקסימום 6 קליקים.',
+    forbidden: 'בלי לעבור דרך הערך האסור.',
+  }[mode.id];
 
   app.innerHTML = `<main class="screen pregame">
     ${appBar({ title: 'מרוץ ויקי', navy: true, back: false, end: `<button class="icon-btn boxed" data-x aria-label="יציאה">${icon('close')}</button>` })}
@@ -56,7 +64,7 @@ export default function pregame(app) {
       ${articleCard('ערך יעד', p.target, 'target')}
     </div>
     ${p.forbidden ? `<div class="forbid-note">${icon('ban', { size: 20 })} אסור לעבור דרך: <b>${esc(p.forbidden)}</b></div>` : ''}
-    <p class="pg-rule">${icon(mode.icon, { size: 18 })} <b>${mode.name}</b> · ${ruleText}</p>
+    <p class="pg-rule">${icon(mode.icon, { size: 18 })} <b>${mode.name}</b> · ${isMP ? `${roomRule} מי שמגיע ראשון ליעד – מנצח בסיבוב.` : ruleText}</p>
     <div class="pg-count" id="count"></div>
   </main>`;
   app.querySelectorAll('.pg-card').forEach(fillCard);

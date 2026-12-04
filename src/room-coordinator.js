@@ -15,10 +15,9 @@ export function attachRoom(room) {
         if (path !== '/pregame' && path !== '/play') { ctx.session = null; ctx.pending = null; go('/pregame', { replace: path === '/results' }); }
         else if (path === '/play' && ctx.session?.meta?.roundId !== room.round.id) { ctx.session = null; ctx.pending = null; go('/pregame', { replace: true }); }
       } else if (data === 'results') {
-        if (path === '/play' && ctx.session?.status === 'playing') {
-          // time is up on host side – end locally
-          ctx.session.timeout();
-        }
+        // on the game screen the play screen locks the article first ("… הגיע/ה ליעד!") and then moves on by itself
+        if (path === '/play' && ctx.session?.kind === 'mp') return;
+        if (path === '/pregame' && room.inRound) { ctx.session = null; go('/results', { replace: true }); return; }
         if (ctx.session?.kind === 'mp' && path !== '/results') go('/results', { replace: true });
       } else if (data === 'lobby') {
         if (path !== '/room' && path !== '/modes' && path !== '/setup') go('/room', { replace: true, query: { code: room.code } });

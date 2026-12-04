@@ -139,7 +139,7 @@ test('names: max length enforced, emoji, Hebrew+English mix and HTML are shown s
   await page.click('#go');
   await expect(page.locator('.home .me-chip')).toContainText('<b>x</b>');
   expect(await page.locator('.home .me-chip b').count()).toBe(0);
-  // emoji + mixed direction name in a room podium
+  // emoji + mixed direction name as the room round winner
   const c = String(2000 + Math.floor(Math.random() * 7000));
   const A = await newPlayer('a'); await onboard(A.page, '😀 Dan דני');
   await A.page.goto(`./#/room?code=${c}&create=1`);
@@ -150,9 +150,10 @@ test('names: max length enforced, emoji, Hebrew+English mix and HTML are shown s
   await A.page.fill('#cs', 'חומוס'); await A.page.fill('#ct', 'טחינה'); await A.page.click('#next');
   await A.page.click('#start');
   await expect(A.page.locator('.play')).toBeVisible({ timeout: 30_000 }); await waitArticle(A.page, 'חומוס');
+  await expect(B.page.locator('.play')).toBeVisible({ timeout: 30_000 }); await waitArticle(B.page, 'חומוס');
   await clickLink(A.page, 'טחינה');
-  await expect(B.page.locator('.play')).toBeVisible({ timeout: 30_000 }); await waitArticle(B.page, 'חומוס'); await giveUp(B.page);
-  await expect(A.page.locator('.pod-1 .av b')).toHaveText('😀', { timeout: 20_000 });
+  await expect(A.page.locator('.rr-hero .av b')).toHaveText('😀', { timeout: 20_000 });
+  await expect(B.page.locator('.rr-winner-name')).toHaveText('😀 Dan דני');
   const ow = await A.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(ow).toBeLessThanOrEqual(1);
 });

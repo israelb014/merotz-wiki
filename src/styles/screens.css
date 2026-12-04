@@ -459,3 +459,49 @@ body:has(.walkie.in-play) .article-shell { padding-bottom: 110px; }
 .app-banner-x { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: inherit; flex: none; }
 .app-banner-x:active { background: color-mix(in srgb, var(--on-navy) 12%, transparent); }
 .share-msg .share-url { display: inline-block; max-width: 100%; overflow-wrap: anywhere; color: var(--primary); font-weight: 600; }
+
+/* ---------- room rounds: first arrival wins, auto next round, scoreboard ---------- */
+.ps-wins { position: absolute; bottom: -6px; inset-inline-end: -6px; display: inline-flex; align-items: center; gap: 1px; height: 18px; padding: 0 5px 0 4px; border-radius: 99px; background: var(--card); border: 1.5px solid var(--line); color: #B98A0E; font-size: 11px; line-height: 1; box-shadow: var(--shadow); }
+.ps-wins .ic { fill: #F7CD3D; }
+.ps-wins b { color: var(--ink); font-weight: 800; }
+.end-flash.room-won .rw-crown { color: #E8B419; }
+.end-flash.room-won .rw-crown .ic { fill: #F7CD3D; color: #E8B419; }
+.end-flash.room-won .rw-name { text-align: center; max-width: 80vw; overflow-wrap: anywhere; }
+.round-res .card + .card { margin-top: 14px; }
+.rr-hero { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 18px 18px; margin-top: 30px; text-align: center; overflow: visible; animation: pop-in .5s var(--ease) both; }
+.rr-hero.win { background: radial-gradient(120% 80% at 50% 0%, color-mix(in srgb, #F7CD3D 18%, var(--card)), var(--card) 70%); box-shadow: var(--shadow-lg); }
+.rr-crown { position: absolute; top: -26px; color: #E8B419; animation: crown-drop .6s var(--ease) .15s both; }
+.rr-crown .ic { fill: #F7CD3D; }
+@keyframes crown-drop { from { transform: translateY(-14px) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.rr-winner-name, .rr-none { font-family: var(--f-head); font-size: 30px; font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
+.rr-sub { color: var(--ink-2); font-size: 15px; }
+.rr-none-ic { color: var(--ink-3); }
+.rr-route { width: 100%; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line-2); }
+.rr-next { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 14px; padding: 14px 16px; }
+.rr-next .ring .bar { stroke: var(--primary); transition: stroke-dashoffset .12s linear; }
+.rr-next.paused .ring .bar { stroke: var(--ink-3); }
+.rr-next #next-sec { font-size: 30px; font-weight: 900; }
+.rr-next-text { display: flex; flex-direction: column; gap: 2px; }
+.rr-next-text b { font-size: 20px; font-weight: 800; }
+.rr-host { grid-column: 1 / -1; display: flex; gap: 10px; }
+.rr-host .btn { flex: 1; }
+.rr-players { padding: 14px 16px 6px; }
+.rr-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.rr-row:last-child { border-bottom: 0; }
+.rr-row.won { background: linear-gradient(90deg, transparent, color-mix(in srgb, #F7CD3D 14%, transparent)); margin: 0 -16px; padding-inline: 16px; }
+.rr-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rr-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rr-row-head b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rr-row-head .tag { font-size: 13px; padding: 2px 10px; flex: none; }
+.rr-stop b { font-weight: 700; color: var(--ink); }
+.board { padding: 14px 16px 8px; }
+.board-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.board-row + .board-row { border-top: 1px solid var(--line-2); }
+.board-row.gone { opacity: .5; }
+.board-row.me .board-name { font-weight: 800; }
+.board-pos { width: 22px; text-align: center; color: var(--ink-3); font-weight: 800; }
+.board-name { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-wins { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 99px; background: color-mix(in srgb, #F7CD3D 18%, var(--card)); color: #B98A0E; }
+.board-wins .ic { fill: #F7CD3D; }
+.board-wins b { color: var(--ink); font-size: 17px; font-weight: 900; }
+@media (prefers-reduced-motion: reduce) { .rr-hero, .rr-crown { animation: none; } }

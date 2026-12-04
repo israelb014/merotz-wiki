@@ -8,6 +8,11 @@ import { pickPair, customPair, pickForbidden } from './data.js';
 const SESSION_KEY = 'mw-room-session';
 const ACTIVE_KEY = 'mw-active-game';
 const RECONNECT_MS = 60_000;
+/** Round result screen → next round starts automatically after this long. */
+export const NEXT_ROUND_MS = 8000;
+/** After the first arrival the host waits this long for near-simultaneous arrivals; lowest elapsed time wins. */
+export const TIE_WINDOW_MS = 800;
+const pairKey = (a, b) => `${a}\u0001${b}`;
 
 export function randomCode() { return String(Math.floor(1000 + Math.random() * 9000)); }
 
@@ -80,6 +85,17 @@ export class Room {
   get settings() { return this.state?.settings || DEFAULT_GAME_SETTINGS; }
   get round() { return this.state?.round || null; }
   get inRound() { return !!this.me && !!this.round?.players?.some((p) => p.id === this.me.id); }
+  /** Reconnected (reload / app restart) in the middle of a round: waits in the lobby for the next round. */
+  get sittingOut() { return !!this.satOut && this.satOut === this.round?.id && this.phase === 'playing'; }
+  /** Round wins in this room session (kept in the shared state, so it survives host changes). */
+  wins(id) { return this.state?.board?.[id]?.wins || 0; }
+  /** Scoreboard rows sorted by wins (players who were in at least one round). */
+  get scoreboard() {
+    const b = this.state?.board || {};
+    const presentIds = new Set(this.present.map((p) => p.id));
+    return Object.entries(b).map(([id, v]) => ({ id, ...v, present: presentIds.has(id) }))
+      .sort((a, b) => b.wins - a.wins || (b.present - a.present) || (a.first ?? 0) - (b.first ?? 0));
+  }
   hostToLocal(t) { return t - this.clockOffset; }
 
   /** Present players in admission order: host's roster order first, then newcomers by joinedAt. */
@@ -192,6 +208,7 @@ export class Room {
     const prev = this.state;
     // rebase the running round onto my clock
     const round = prev?.round ? { ...prev.round, startAt: prev.round.startAt - this.clockOffset } : null;
+    const next = prev?.next ? { ...prev.next, at: prev.next.at - this.clockOffset } : null;
     this.clockOffset = 0;
     this.state = {
       v: (prev?.v || 0) + 1,
@@ -203,11 +220,15 @@ export class Room {
       results: prev?.results || null,
       routes: prev?.routes || {},
       roster: prev?.roster || [],
+      board: prev?.board || {},
+      pairs: prev?.pairs || [],
+      next,
       msg: null,
     };
     if (!fresh) this.emit('host-changed');
     this._updateRoster();
     this._broadcastState();
+    this._armNext();
   }
 
   /** Heartbeat / resend without changing the version */
@@ -249,7 +270,8 @@ export class Room {
           for (const [k, v] of Object.entries(this.progress)) if (v.roundId !== s.round?.id) delete this.progress[k];
         }
         if (s.routes) for (const [pid, path] of Object.entries(s.routes)) this.routes[pid] = path;
-        if (wasHost && !this.isHost) this.emit('host-changed');
+        if (wasHost && !this.isHost) { this.emit('host-changed'); this._clearHostTimers(); }
+        if (s.phase === 'results') this._sendRouteOnRoundEnd();
         this.emit('change');
         if (prevPhase !== s.phase || prevRound !== s.round?.id) this.emit('phase', s.phase);
         if (this.connected && this._isOverflow()) this.emit('full');
@@ -334,19 +356,50 @@ export class Room {
     this._commit();
   }
 
-  async startRound() {
+  /** A random pair that was never played in this room session (same category / difficulty). */
+  async _randomPair(s = this.state.settings) {
+    const used = new Set(this.state.pairs || []);
+    const titles = (this.state.pairs || []).flatMap((k) => k.split('\u0001')).slice(-60);
+    // avoid recently used titles first; small categories relax that (a played pair itself is never repeated)
+    let lastErr = null;
+    for (const exclude of [titles, titles, titles.slice(-20), titles.slice(-6), [], [], [], []]) {
+      try {
+        const pair = await pickPair({ category: s.category, difficulty: s.difficulty, exclude });
+        if (!used.has(pairKey(pair.start, pair.target))) return pair;
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('לא נמצא זוג חדש');
+  }
+  /** Start choosing the next pair while the result screen counts down (host only, local). */
+  _prefetchPair() {
+    const s = this.state.settings;
+    const sig = JSON.stringify([s.category, s.difficulty, this.state.pairs?.length]);
+    const p = this._randomPair(s);
+    p.catch(() => {});
+    this._prefetch = { sig, p };
+  }
+
+  /** auto = next round after the result countdown: always a new random pair with the room settings. */
+  async startRound({ auto = false } = {}) {
     if (!this.isHost || this.busy) return;
     this.busy = true;
     this.state.msg = 'בוחרים זוג ערכים…';
+    this.state.next = null;
+    this._clearNextTimer();
     this._commit();
     try {
       const s = this.state.settings;
       let pair;
-      if (s.customStart && s.customTarget) pair = await customPair(s.customStart, s.customTarget);
-      else pair = await pickPair({ category: s.category, difficulty: s.difficulty, exclude: this._recent || [] });
-      this._recent = [...(this._recent || []), pair.start, pair.target].slice(-20);
+      if (!auto && s.customStart && s.customTarget) pair = await customPair(s.customStart, s.customTarget);
+      else {
+        const sig = JSON.stringify([s.category, s.difficulty, this.state.pairs?.length]);
+        const pre = this._prefetch?.sig === sig ? this._prefetch.p : null;
+        this._prefetch = null;
+        pair = (pre && await pre.catch(() => null)) || await this._randomPair(s);
+      }
       const forbidden = s.mode === 'forbidden' ? await pickForbidden(pair.start, pair.target) : null;
       if (!this.isHost) return; // lost host status while choosing
+      this.state.pairs = [...(this.state.pairs || []), pairKey(pair.start, pair.target)];
       const players = this.players.map(({ id, name, avatar, color }) => ({ id, name, avatar, color }));
       this.progress = {};
       this.routes = {};
@@ -377,13 +430,60 @@ export class Room {
   backToLobby() {
     if (!this.isHost) return;
     this.state.phase = 'lobby';
+    this.state.next = null;
+    this._clearNextTimer();
     this._commit();
     this.emit('phase', 'lobby');
+  }
+
+  /** Host: pause the countdown to the next round ("עצור"). */
+  pauseNext() {
+    const n = this.state?.next;
+    if (!this.isHost || this.state.phase !== 'results' || !n || n.paused) return;
+    this.state.next = { at: n.at, paused: true, left: Math.max(0, n.at - Date.now()) };
+    this._clearNextTimer();
+    this._commit();
+  }
+  /** Host: continue the paused countdown ("המשך"). */
+  resumeNext() {
+    const n = this.state?.next;
+    if (!this.isHost || this.state.phase !== 'results' || !n?.paused) return;
+    this.state.next = { at: Date.now() + Math.max(1000, n.left ?? NEXT_ROUND_MS), paused: false };
+    this._commit();
+    this._armNext();
+  }
+  /** ms until the next round on this device's clock (null = no countdown), and whether it is paused. */
+  nextIn() {
+    const n = this.state?.next;
+    if (!n || this.phase !== 'results') return null;
+    return { ms: n.paused ? n.left : Math.max(0, this.hostToLocal(n.at) - Date.now()), paused: !!n.paused };
+  }
+
+  _clearNextTimer() { clearTimeout(this._nextTimer); this._nextTimer = null; }
+  _clearHostTimers() { this._clearNextTimer(); clearTimeout(this._arrivalTimer); this._arrivalTimer = null; this._prefetch = null; }
+  _armNext() {
+    this._clearNextTimer();
+    const n = this.state?.next;
+    if (!this.isHost || this.state.phase !== 'results' || !n || n.paused) return;
+    this._nextTimer = setTimeout(() => { this._nextTimer = null; this._autoNext(); }, Math.max(0, n.at - Date.now()) + 20);
+  }
+  /** Countdown over: next round with a new pair – or back to the lobby when only one player is left. */
+  _autoNext() {
+    const n = this.state?.next;
+    if (!this.isHost || this.state.phase !== 'results' || !n || n.paused || this.busy) return;
+    if (Date.now() < n.at) { this._armNext(); return; }
+    if (this.players.length < 2) { this.state.msg = null; this.backToLobby(); return; }
+    this.startRound({ auto: true }).catch(() => {
+      if (!this.isHost) return;
+      this.state.msg = 'לא הצלחנו לבחור זוג ערכים – נסו שוב';
+      this.backToLobby();
+    });
   }
 
   _hostTick() {
     if (!this.isHost || !this.state) return;
     if (this.state.phase === 'playing') this._checkRoundEnd();
+    if (this.state.phase === 'results' && this.state.next && !this.state.next.paused && !this._nextTimer) this._armNext();
     if (!this._lastBeat || Date.now() - this._lastBeat > 4000) { this._lastBeat = Date.now(); this._broadcastState(); }
   }
 
@@ -392,6 +492,11 @@ export class Room {
   _checkRoundEnd() {
     const r = this.round;
     if (!r || this.state.phase !== 'playing') return;
+    // first arrival ends the round for everyone; a short window lets near-simultaneous arrivals compete on elapsed time
+    if (r.players.some((p) => this._pr(p)?.status === 'finished')) {
+      if (!this._arrivalTimer) this._arrivalTimer = setTimeout(() => this._decideWinner(r.id), TIE_WINDOW_MS);
+      return;
+    }
     const now = Date.now();
     const allDone = r.players.every((p) => {
       const pr = this._pr(p);
@@ -404,19 +509,74 @@ export class Room {
     if (allDone || timeUp) this._finishRound();
   }
 
-  _finishRound() {
+  _decideWinner(roundId) {
+    this._arrivalTimer = null;
     const r = this.round;
+    if (!this.isHost || !r || r.id !== roundId || this.state.phase !== 'playing') return;
+    const fin = r.players.map((p) => ({ p, pr: this._pr(p) })).filter((x) => x.pr?.status === 'finished');
+    if (!fin.length) return;
+    const el = (x) => (Number.isFinite(x.pr.elapsed) ? x.pr.elapsed : Infinity);
+    fin.sort((a, b) => el(a) - el(b) || (a.pr.clicks || 0) - (b.pr.clicks || 0) || (a.p.id < b.p.id ? -1 : 1));
+    this._finishRound(fin[0].p.id);
+  }
+
+  _finishRound(winnerId = null) {
+    const r = this.round;
+    clearTimeout(this._arrivalTimer); this._arrivalTimer = null;
     const list = r.players.map((p) => {
       const pr = this._pr(p) || { clicks: 0, status: 'playing', elapsed: null };
       let status = pr.status;
-      if (status === 'playing') status = this.absentSince[p.id] || this.leftIds.has(p.id) ? 'left' : r.limit ? 'timeout' : 'left';
+      // finished after the winner's arrival was decided (or lost the tie-break) still shows as arrived, but ranks after
+      if (status === 'playing') status = this.absentSince[p.id] || this.leftIds.has(p.id) ? 'left' : winnerId ? 'stopped' : r.limit ? 'timeout' : 'left';
       return { ...p, clicks: pr.clicks || 0, elapsed: pr.elapsed ?? (r.limit || 0), status };
     });
-    const ranking = rankPlayers(r.settings.mode, list);
-    this.state.results = { roundId: r.id, ranking, mode: r.settings.mode };
+    // in a room the first arrival wins (every mode): finishers by elapsed time, the winner first
+    const ranking = rankPlayers('race', list);
+    if (winnerId) {
+      const w = ranking.findIndex((p) => p.id === winnerId);
+      if (w > 0) ranking.unshift(...ranking.splice(w, 1));
+      ranking.forEach((p) => { if (p.rank) p.rank = ranking.filter((x) => x.rank).indexOf(p) + 1; });
+    }
+    // room scoreboard (round wins), kept for the room session
+    const board = { ...(this.state.board || {}) };
+    let first = Object.keys(board).length;
+    for (const p of r.players) {
+      const prev = board[p.id];
+      board[p.id] = { name: p.name, avatar: p.avatar, color: p.color, wins: (prev?.wins || 0) + (p.id === winnerId ? 1 : 0), first: prev?.first ?? first++ };
+    }
+    this.state.board = board;
+    this.state.results = { roundId: r.id, winnerId, ranking, mode: r.settings.mode };
+    this.state.next = { at: Date.now() + NEXT_ROUND_MS, paused: false };
     this.state.phase = 'results';
+    // the host's own route goes out with the round end; the others answer it with theirs
+    const mine = this._myRoute?.roundId === r.id ? this._myRoute.path : null;
+    if (mine) { this.routes[this.me.id] = mine; this.state.routes = { ...(this.state.routes || {}), [this.me.id]: mine }; this._routeSent = r.id; }
     this._commit();
     this.emit('phase', 'results');
+    this._armNext();
+    this._prefetchPair();
+  }
+
+  /** The local player's route, kept on this device only until the round ends (routes stay hidden during play). */
+  trackRoute(roundId, path) { this._myRoute = { roundId, path: path.map((x) => ({ ...x })) }; }
+  _sendRouteOnRoundEnd() {
+    const res = this.state?.results;
+    if (!res || res.roundId !== this.round?.id || this._routeSent === res.roundId) return;
+    if (this._myRoute?.roundId !== res.roundId) return;
+    this._routeSent = res.roundId;
+    this.sendRoute(this._myRoute.path, res.roundId);
+  }
+  /** Reconnected mid-round (reload / app restart): sit this round out and join the next one. */
+  sitOut() {
+    const r = this.round;
+    if (!r || this.phase !== 'playing' || !this.inRound) return;
+    this.satOut = r.id;
+    const snap = loadActiveGame(this.code, r.id);
+    const msg = { roundId: r.id, clicks: snap?.clicks || 0, status: 'left', elapsed: null };
+    this.progress[this.me.id] = msg;
+    this.t.send('progress', msg);
+    if (this.isHost) this._checkRoundEnd();
+    this.emit('change');
   }
 
   // ---------- player actions ----------
@@ -430,6 +590,7 @@ export class Room {
   }
   sendRoute(path, roundId = this.round?.id) {
     if (!this.round || roundId !== this.round.id) return;
+    this._routeSent = roundId;
     this.routes[this.me.id] = path;
     this.t.send('route', { roundId, path });
     if (this.isHost) { this.state.routes = { ...(this.state.routes || {}), [this.me.id]: path }; this._commit(); }
@@ -437,7 +598,7 @@ export class Room {
   }
 
   async leave() {
-    clearInterval(this._tick); clearInterval(this._persistTimer);
+    clearInterval(this._tick); clearInterval(this._persistTimer); this._clearHostTimers();
     // tell the room this is a deliberate exit, so nobody waits 60s for a reconnect
     if (this.connected && this.me) { try { this.t?.send('bye', { roundId: this.round?.id || null }); } catch {} }
     this.connected = false;

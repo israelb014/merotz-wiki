@@ -67,6 +67,8 @@ export class GameSession {
 
   giveUp() { this._end('gaveup'); }
   timeout() { this._end('timeout'); }
+  /** Room round ended by another player's arrival: play stops where it is. */
+  stop() { this._end('stopped'); }
 
   /** Called each tick; returns true if time ran out */
   tick(now = Date.now()) {

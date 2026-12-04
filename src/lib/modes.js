@@ -41,7 +41,7 @@ export function timeLimitMs(settings) {
 }
 
 export const STATUS_LABEL = {
-  playing: 'משחק', finished: 'הגיע', gaveup: 'ויתר', failed: 'נכשל', dq: 'נפסל', timeout: 'נגמר הזמן', left: 'התנתק',
+  playing: 'משחק', finished: 'הגיע', gaveup: 'ויתר', failed: 'נכשל', dq: 'נפסל', timeout: 'נגמר הזמן', left: 'התנתק', stopped: 'לא הגיע',
 };
 
 /** Rank players. p = {id, status, clicks, elapsed}. Returns sorted array with .rank (1-based) for finishers. */
@@ -50,7 +50,7 @@ export function rankPlayers(mode, players) {
   const rest = players.filter((p) => p.status !== 'finished');
   if (mode === 'race') fin.sort((a, b) => a.elapsed - b.elapsed || a.clicks - b.clicks);
   else fin.sort((a, b) => a.clicks - b.clicks || a.elapsed - b.elapsed);
-  const order = ['timeout', 'failed', 'gaveup', 'dq', 'left', 'playing'];
+  const order = ['stopped', 'timeout', 'failed', 'gaveup', 'dq', 'left', 'playing'];
   rest.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.clicks - b.clicks);
   fin.forEach((p, i) => (p.rank = i + 1));
   rest.forEach((p) => (p.rank = null));
