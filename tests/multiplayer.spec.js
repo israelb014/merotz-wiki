@@ -1,7 +1,7 @@
 // Multiplayer over the real production transport (supabase-js + SupaTransport) talking to the in-process
 // Supabase Realtime mock (tests/mocks/supabase-mock.js). Each player is a separate browser context.
 import { test, expect } from './fixtures.js';
-import { onboard, waitArticle, clickLink, giveUp } from './helpers.js';
+import { onboard, waitArticle, clickLink } from './helpers.js';
 
 test.describe.configure({ mode: 'parallel' });
 const code = () => String(1000 + Math.floor(Math.random() * 9000));
@@ -81,7 +81,7 @@ test('a 6th player is refused with "החדר מלא" and does not disturb the ro
   await expect.poll(() => hub.presence(`room-${c}`).length, { timeout: 10_000 }).toBe(5);
 });
 
-test('disconnect + reconnect (reload) within 60s keeps the same player; a mid-game reload waits for the next round', async ({ newPlayer }) => {
+test('disconnect + reconnect (reload) within 60s keeps the same player; a mid-game reload resumes the same round', async ({ newPlayer }) => {
   const c = code();
   const A = await host(newPlayer, c, 'מארחת');
   const B = await joiner(newPlayer, c, 'חוזר');
@@ -95,11 +95,11 @@ test('disconnect + reconnect (reload) within 60s keeps the same player; a mid-ga
   await startAndPlay(A, [A, B], 'חומוס');
   await clickLink(B.page, 'טחינה'); await waitArticle(B.page, 'טחינה');
   await B.page.reload();
-  await expect(B.page.locator('.lobby .banner')).toContainText('תצטרפו אוטומטית לסיבוב הבא', { timeout: 30_000 });
-  await giveUp(A.page);
-  await expect(A.page.locator('.rr-none')).toBeVisible({ timeout: 20_000 });
-  await expect(A.page.locator('.rr-row', { hasText: 'חוזר' })).toContainText('התנתק');
-  for (const p of [A, B]) await expect(p.page.locator('.play')).toBeVisible({ timeout: 30_000 }); // next round, both in it
+  await expect(B.page.locator('.play')).toBeVisible({ timeout: 30_000 });
+  await waitArticle(B.page, 'טחינה');
+  await expect(B.page.locator('#clicks b')).toHaveText('1');
+  await clickLink(B.page, 'שוקולד');
+  for (const p of [A, B]) await expect(p.page.locator('.rr-winner-name')).toHaveText('חוזר', { timeout: 20_000 });
 });
 
 test('host leaves in the middle of a round: new host takes over and the round ends without waiting', async ({ newPlayer }) => {

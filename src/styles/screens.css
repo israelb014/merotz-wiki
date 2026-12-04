@@ -505,3 +505,7 @@ body:has(.walkie.in-play) .article-shell { padding-bottom: 110px; }
 .board-wins .ic { fill: #F7CD3D; }
 .board-wins b { color: var(--ink); font-size: 17px; font-weight: 900; }
 @media (prefers-reduced-motion: reduce) { .rr-hero, .rr-crown { animation: none; } }
+/* reconnecting to the room (network switch, screen off, app in the background) */
+.reconnecting-pill { display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; margin: 0 auto 6px; padding: 6px 14px; border-radius: 99px; background: var(--navy); color: var(--on-navy); font-size: 14px; font-weight: 700; box-shadow: var(--shadow); animation: fade-in .25s both; }
+.reconnecting-pill[hidden] { display: none; }
+.banner.reconnecting { gap: 10px; }

@@ -4,7 +4,7 @@ import { go, navToken } from '../lib/router.js';
 import { appBar, confirmDialog, toast } from '../lib/ui.js';
 import { MODES, catName, diffName, STATUS_LABEL } from '../lib/modes.js';
 import { MAX_PLAYERS } from '../config.js';
-import { Room, leaveWithin, LEAVE_WAIT_MS } from '../lib/room.js';
+import { Room, leaveWithin, LEAVE_WAIT_MS, recentRoomCode } from '../lib/room.js';
 import { state } from '../lib/store.js';
 import { ctx } from '../app.js';
 import { copyText, shareRoom } from '../lib/share.js';
@@ -37,7 +37,8 @@ export default async function lobby(app, q) {
   if (!ctx.room || ctx.room.code !== code) {
     fresh = true;
     // "connecting" first: never a blank screen while the previous room disconnects
-    app.innerHTML = `<main class="screen">${appBar({ title: 'חדר משחק', navy: true })}<div class="center mt-l"><div class="spinner"></div><p class="muted">מתחבר לחדר ${esc(code)}…</p></div></main>`;
+    const again = recentRoomCode() === code; // was in this room in the last 60s (reload / app restart)
+    app.innerHTML = `<main class="screen">${appBar({ title: 'חדר משחק', navy: true })}<div class="center mt-l"><div class="spinner"></div><p class="muted" id="connecting">${again ? 'מתחבר מחדש…' : `מתחבר לחדר ${esc(code)}…`}</p></div></main>`;
     app.querySelector('[data-back]').onclick = () => go('/', { replace: true });
     if (ctx.room) {
       const prev = ctx.room;
@@ -60,15 +61,16 @@ export default async function lobby(app, q) {
     attachRoom(room);
   }
   const room = ctx.room;
-  // reconnected (reload / app restart) in the middle of a round: wait here and join the next round
-  if (fresh && room.phase === 'playing' && room.inRound) room.sitOut();
-  // in a running round (browser back from the game): return to the game
+  // reconnected (reload / app restart) in the middle of a round: back within 60s (same player) → the same round;
+  // otherwise this device is a new player and waits here for the next round
+  if (fresh && room.phase === 'playing' && room.inRound && !room.resumed) room.sitOut();
+  // in a running round (reconnect within 60s / browser back from the game): return to the game
   if (room.phase === 'playing' && room.inRound && !room.sittingOut) { ctx.pending = null; go('/pregame', { replace: true }); return; }
 
   let lastSig = '';
   const render = () => {
     if (!app.isConnected) return;
-    const sig = JSON.stringify([room.players.map((p) => [p.id, room.label(p), p.color, p.avatar]), room.hostId, room.settings, room.phase, room.inRound, room.sittingOut, room.state?.msg, room.busy,
+    const sig = JSON.stringify([room.players.map((p) => [p.id, room.label(p), p.color, p.avatar]), room.hostId, room.settings, room.phase, room.inRound, room.sittingOut, room.state?.msg, room.busy, room.status,
       room.phase === 'playing' ? Object.entries(room.progress).map(([k, v]) => [k, v.status]) : 0]);
     if (sig === lastSig) return;
     lastSig = sig;
@@ -90,6 +92,7 @@ export default async function lobby(app, q) {
         </div>
         ${transportKind() === 'local' ? '<p class="muted small center" style="margin:8px 0 0">מצב בדיקה מקומי</p>' : ''}
       </section>
+      ${room.status !== 'online' ? `<div class="banner reconnecting" role="status"><span class="spinner sm"></span> מתחבר מחדש…</div>` : ''}
       ${midRound ? `<div class="banner">${icon('hourglass')} סיבוב בעיצומו – תצטרפו אוטומטית לסיבוב הבא</div>` : ''}
       ${between ? `<div class="banner">${icon('hourglass')} הסיבוב הבא מתחיל בעוד רגע – תצטרפו אליו אוטומטית</div>` : ''}
       <section class="slots" aria-label="שחקנים">

@@ -28,7 +28,7 @@ export default function playScreen(app) {
         <div class="hud-ring" id="hud-ring"></div>
         <div class="pill clicks-pill" id="clicks" aria-live="polite"></div>
       </div>
-      ${room ? `<div class="players-strip" id="strip"></div>` : ''}
+      ${room ? `<div class="reconnecting-pill" id="reconn" role="status" hidden><span class="spinner sm"></span> מתחבר מחדש…</div><div class="players-strip" id="strip"></div>` : ''}
       ${g.forbidden ? `<div class="forbid-pill">${icon('ban', { size: 18 })} אסור: <b>${esc(g.forbidden)}</b></div>` : ''}
       <div class="crumbs" id="crumbs" aria-label="המסלול שלך"></div>
     </div>
@@ -295,7 +295,9 @@ export default function playScreen(app) {
   const offRoom = room?.on((type) => {
     if (type === 'progress' || type === 'presence' || type === 'change') renderStrip();
     if (type === 'phase' || type === 'change') roundOver();
+    if (type === 'status') showReconnecting();
   });
+  function showReconnecting() { const el = $('#reconn'); if (el) el.hidden = !room || room.status === 'online'; }
 
   // ---------- room round over (someone else arrived first, or the host's clock ran out) ----------
   function roundOver() {
@@ -356,6 +358,7 @@ export default function playScreen(app) {
   show(g.current, { scroll: false });
   if (g.status !== 'playing') end(g.status === 'finished' ? 'arrived' : g.status);
   else if (room) roundOver();
+  if (room) showReconnecting();
   if (room) { room.sendProgress(g.progress(), roundId); saveActiveGame(room.code, roundId, g.snapshot()); }
   else saveSolo(g); // starting a new game replaces the saved one
 

@@ -234,24 +234,3 @@ test('only one player left after a round: no auto-start, back to the lobby', asy
   await A.page.waitForTimeout(3000);
   await expect(A.page.locator('.lobby')).toBeVisible();
 });
-
-test('reconnecting in the middle of a round (reload): waits in the lobby and plays the next round', async ({ newPlayer }) => {
-  const c = roomCode();
-  const A = await hostRoom(newPlayer, c, 'יציב');
-  const B = await joinRoom(newPlayer, c, 'חוזר');
-  const C = await joinRoom(newPlayer, c, 'שלישי');
-  await setPair(A, 'חומוס', 'שוקולד');
-  await startAndPlay(A, [A, B, C], 'חומוס');
-  const id = await B.page.evaluate(() => JSON.parse(localStorage.getItem('mw-room-session')).id);
-  await clickLink(B.page, 'טחינה'); await waitArticle(B.page, 'טחינה');
-  await B.page.reload();
-  await expect(B.page.locator('.lobby .banner')).toContainText('תצטרפו אוטומטית לסיבוב הבא', { timeout: 20_000 });
-  expect(await B.page.evaluate(() => JSON.parse(localStorage.getItem('mw-room-session')).id)).toBe(id); // same player
-  await expect(A.page.locator(`#strip .ps[data-pid="${id}"] .pb.bad`)).toBeVisible({ timeout: 10_000 }); // out of this round
-  await clickLink(C.page, 'טחינה'); await waitArticle(C.page, 'טחינה'); await clickLink(C.page, 'שוקולד');
-  await onResults([A, C]);
-  await expect(A.page.locator('.rr-row', { hasText: 'חוזר' }).locator('.tag')).toHaveText('התנתק');
-  for (const p of [A, B, C]) await expect(p.page.locator('.pregame')).toBeVisible({ timeout: 15_000 });
-  for (const p of [A, B, C]) await expect(p.page.locator('.play')).toBeVisible({ timeout: 15_000 });
-  await expect(B.page.locator('#strip .ps')).toHaveCount(3);
-});

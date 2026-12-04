@@ -73,14 +73,22 @@ export default function pregame(app) {
 
   let timer = null;
   let stopped = false;
+  let launching = false;
   const countEl = app.querySelector('#count');
 
-  const launch = (startAt) => {
+  // back in a running round (reconnect within 60s): the saved progress of this round, if any
+  const savedP = isMP ? loadActiveGame(room.code, room.round.id).catch(() => null) : null;
+  const launch = async (startAt) => {
     if (stopped) return;
     let session;
     if (isMP) {
-      const snap = loadActiveGame(room.code, room.round.id);
-      session = snap ? GameSession.restore(snap) : new GameSession({ ...p, startAt, limit: room.round.limit, meta: { roundId: room.round.id } });
+      const snap = await savedP;
+      if (stopped) return;
+      if (snap) {
+        session = GameSession.restore(snap);
+        // the clock keeps running from the shared round start
+        session.startAt = room.hostToLocal(room.round.startAt);
+      } else session = new GameSession({ ...p, startAt, limit: room.round.limit, meta: { roundId: room.round.id } });
     } else {
       session = new GameSession({ ...p, startAt });
     }
@@ -98,7 +106,7 @@ export default function pregame(app) {
       if (stopped) return;
       const startAt = getStartAt();
       const left = startAt - Date.now();
-      if (left <= 0) { launch(startAt); return; }
+      if (left <= 0) { if (!launching) { launching = true; launch(startAt); } return; }
       const n = Math.ceil(left / 1000);
       if (n !== last && n <= 5) { last = n; const el = app.querySelector('#cdn'); if (el) { el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } if (n <= 3) play('tick'); }
       setRing(r, Math.min(1, left / Math.max(total, Math.min(left, 6000))));

@@ -4,6 +4,7 @@ import { createTransport } from './transport.js';
 import { MAX_PLAYERS } from '../config.js';
 import { DEFAULT_GAME_SETTINGS, rankPlayers, timeLimitMs, isDone } from './modes.js';
 import { pickPair, customPair, pickForbidden } from './data.js';
+import { get as idbGet, put as idbPut, del as idbDel } from './store.js';
 
 const SESSION_KEY = 'mw-room-session';
 const ACTIVE_KEY = 'mw-active-game';
@@ -12,6 +13,7 @@ const RECONNECT_MS = 60_000;
 export const NEXT_ROUND_MS = 8000;
 /** After the first arrival the host waits this long for near-simultaneous arrivals; lowest elapsed time wins. */
 export const TIE_WINDOW_MS = 800;
+try { localStorage.removeItem('mw-active-game'); } catch {} // round progress moved to IndexedDB (1.1.2)
 const pairKey = (a, b) => `${a}\u0001${b}`;
 
 export function randomCode() { return String(Math.floor(1000 + Math.random() * 9000)); }
@@ -32,31 +34,50 @@ async function idInUseByOtherTab(id) {
 async function loadSession(code) {
   try {
     const own = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null');
-    if (own && own.code === code) return own;
+    if (own && own.code === code && Date.now() - own.ts < RECONNECT_MS) return own; // same tab, back within 60s
     const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
     if (s && s.code === code && Date.now() - s.ts < RECONNECT_MS && !(await idInUseByOtherTab(s.id))) return s;
   } catch {}
   return null;
 }
-/** Code of a room this device was in during the last 60s (reload / app restart mid-round), or null. */
-export function recentRoomCode() {
+/** Code of a room this device was in during the last `maxAge` ms (reload / app restart mid-round), or null. */
+export function recentRoomCode(maxAge = RECONNECT_MS) {
   try {
     const s = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null') || JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    if (s && /^\d{4}$/.test(s.code) && Date.now() - s.ts < RECONNECT_MS) return s.code;
+    if (s && /^\d{4}$/.test(s.code) && Date.now() - s.ts < maxAge) return s.code;
   } catch {}
   return null;
 }
+// Round progress (current article, route, clicks) is kept in IndexedDB, keyed by room + round id, so a player who
+// drops out for less than 60s (reload, app restart, screen off) resumes exactly where they were.
+const roundKey = (code, roundId) => `${ACTIVE_KEY}:${code}:${roundId}`;
+const memRounds = new Map(); // same-page mirror: a reconnect without reload never waits for IndexedDB
+let lastRoundKey = null;
 export function saveActiveGame(code, roundId, snap) {
-  try { localStorage.setItem(ACTIVE_KEY, JSON.stringify({ code, roundId, snap, ts: Date.now() })); } catch {}
+  const key = roundKey(code, roundId);
+  const rec = { code, roundId, snap: JSON.parse(JSON.stringify(snap)), ts: Date.now() };
+  memRounds.clear(); memRounds.set(key, rec);
+  const prev = lastRoundKey; lastRoundKey = key;
+  return (async () => {
+    try {
+      await idbPut('kv', key, rec);
+      const last = await idbGet('kv', ACTIVE_KEY).catch(() => null);
+      await idbPut('kv', ACTIVE_KEY, key);
+      for (const k of new Set([prev, last])) if (k && k !== key) await idbDel('kv', k).catch(() => {});
+    } catch {}
+  })();
 }
-export function loadActiveGame(code, roundId) {
-  try {
-    const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) || 'null');
-    if (a && a.code === code && a.roundId === roundId && Date.now() - a.ts < RECONNECT_MS + 15 * 60_000) return a.snap;
-  } catch {}
+export async function loadActiveGame(code, roundId) {
+  const key = roundKey(code, roundId);
+  let a = memRounds.get(key);
+  if (!a) { try { a = await idbGet('kv', key); } catch {} }
+  if (a && a.code === code && a.roundId === roundId && Date.now() - a.ts < RECONNECT_MS + 15 * 60_000) return a.snap;
   return null;
 }
-export function clearActiveGame() { try { localStorage.removeItem(ACTIVE_KEY); } catch {} }
+export async function clearActiveGame() {
+  memRounds.clear();
+  try { const k = await idbGet('kv', ACTIVE_KEY); if (k) await idbDel('kv', k); await idbDel('kv', ACTIVE_KEY); } catch {}
+}
 
 export class Room {
   constructor({ code, profile, create = false }) {
@@ -165,14 +186,26 @@ export class Room {
     this.t.onMessage((m) => this._onMessage(m));
     this.t.onPresence((list) => this._onPresence(list));
     this.t.onStatus((s) => {
-      this.status = s; this.emit('status', s);
+      const was = this.status;
+      this.status = s;
+      // away from the room: count the time; more than 60s → this round is over for me, I join the next one
+      if (s !== 'online') this._offSince ??= Date.now();
+      else if (this._offSince) { const gap = Date.now() - this._offSince; this._offSince = null; if (gap > RECONNECT_MS) this._awayTooLong(); }
+      if (was !== s) this.emit('status', s);
       // after a reconnect (e.g. phone wake), ask the room for the latest state; a stale host steps down on a higher version
       if (s === 'online' && this.connected) this.t.send('hello', { meta: this.me });
     });
     await this.t.connect();
     this.persistSession();
     this._persistTimer = setInterval(() => this.persistSession(), 5000);
-    this._tick = setInterval(() => this._hostTick(), 1000);
+    this._lastTickAt = Date.now();
+    this._tick = setInterval(() => {
+      // a frozen page (app in the background, screen off) does not run timers: a long gap = away from the room
+      const now = Date.now();
+      if (now - this._lastTickAt > RECONNECT_MS) this._awayTooLong();
+      this._lastTickAt = now;
+      this._hostTick();
+    }, 1000);
     this.t.send('hello', { meta: this.me });
 
     const others = () => this.present.filter((p) => p.id !== this.me.id);
@@ -502,8 +535,8 @@ export class Room {
       const pr = this._pr(p);
       if (pr && isDone(pr.status)) return true;
       if (this.leftIds.has(p.id) && !this.present.some((x) => x.id === p.id)) return true;
-      const abs = this.absentSince[p.id];
-      return abs && now - abs > RECONNECT_MS;
+      // a disconnected player does not hold the round up (they can still come back within 60s while it runs)
+      return !!this.absentSince[p.id];
     });
     const timeUp = r.limit && now > r.startAt + r.limit + 2500;
     if (allDone || timeUp) this._finishRound();
@@ -566,13 +599,22 @@ export class Room {
     this._routeSent = res.roundId;
     this.sendRoute(this._myRoute.path, res.roundId);
   }
-  /** Reconnected mid-round (reload / app restart): sit this round out and join the next one. */
+  /** Back after more than 60s away (page stayed open): out of this round, wait in the lobby for the next one. */
+  _awayTooLong() {
+    const r = this.round;
+    if (!r || this.phase !== 'playing' || !this.inRound || this.sittingOut) return;
+    const mine = this.progress[this.me.id];
+    if (mine?.roundId === r.id && isDone(mine.status)) return;
+    this.sitOut();
+    this.emit('sat-out');
+  }
+  /** Out of the running round (back after more than 60s): sit it out and join the next one. */
   sitOut() {
     const r = this.round;
     if (!r || this.phase !== 'playing' || !this.inRound) return;
     this.satOut = r.id;
-    const snap = loadActiveGame(this.code, r.id);
-    const msg = { roundId: r.id, clicks: snap?.clicks || 0, status: 'left', elapsed: null };
+    const clicks = this.progress[this.me.id]?.roundId === r.id ? this.progress[this.me.id].clicks || 0 : 0;
+    const msg = { roundId: r.id, clicks, status: 'left', elapsed: null };
     this.progress[this.me.id] = msg;
     this.t.send('progress', msg);
     if (this.isHost) this._checkRoundEnd();

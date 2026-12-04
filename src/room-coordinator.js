@@ -22,6 +22,10 @@ export function attachRoom(room) {
       } else if (data === 'lobby') {
         if (path !== '/room' && path !== '/modes' && path !== '/setup') go('/room', { replace: true, query: { code: room.code } });
       }
+    } else if (type === 'sat-out') {
+      // away for more than 60s: this round went on without me – wait in the lobby for the next one
+      if (path === '/play' || path === '/pregame' || path === '/results') { ctx.session = null; go('/room', { replace: true, query: { code: room.code } }); }
+      toast('היית מחוץ לחדר יותר מדקה – תצטרפו לסיבוב הבא');
     } else if (type === 'full') {
       room.leave().then(() => { if (ctx.room === room) ctx.room = null; go('/room', { replace: true, query: { code: room.code, full: '1' } }); });
     } else if (type === 'host-changed') {

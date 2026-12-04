@@ -82,9 +82,10 @@ async function boot() {
     const qs = params.toString();
     history.replaceState(null, '', `${location.pathname}${qs ? '?' + qs : ''}#/join?code=${roomCode}`);
   }
-  // reload / app restart during a room round: go back through the room (resumes the same player + game)
+  // reload / app restart during a room round: go back through the room – within 60s the same player resumes the
+  // same round; later (up to 15 min) a new player who waits in the lobby for the next round
   const hashPath = location.hash.replace(/^#/, '').split('?')[0];
-  const rc = ['/play', '/pregame', '/results'].includes(hashPath) ? recentRoomCode() : null;
+  const rc = ['/play', '/pregame', '/results'].includes(hashPath) ? recentRoomCode(15 * 60_000) : null;
   if (rc) history.replaceState(null, '', `${location.pathname}${location.search}#/room?code=${rc}`);
   // otherwise a saved solo game continues (unless an invite / room link was opened)
   else if (state.profile && !['/join', '/room', '/onboarding'].includes(hashPath)) {
