@@ -312,6 +312,9 @@ export class Room {
       }
       case 'vtalk':
       case 'vpart':
+      case 'vsig':
+      case 'vstream':
+      case 'vcap':
       case 'react':
         // walkie-talkie / reactions: handled by the room's walkie engine (src/lib/walkie.js)
         if (typeof m.from === 'string') this.emit(m.type, m);

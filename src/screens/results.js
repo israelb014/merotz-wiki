@@ -10,6 +10,7 @@ import { ctx, recordResult, startPending, soloSettings } from '../app.js';
 import { msToJerusalemMidnight, loadJSON, pickPair, pickForbidden } from '../lib/data.js';
 import { play } from '../lib/sound.js';
 import { NEXT_ROUND_MS } from '../lib/room.js';
+import { mountWalkie } from './walkie-ui.js';
 
 const STATUS_TITLE = { finished: 'הגעת ליעד!', gaveup: 'ויתרת', failed: 'נכשל', dq: 'נפסלת', timeout: 'נגמר הזמן' };
 const STATUS_ICON = { finished: 'trophy', gaveup: 'flag', failed: 'steps', dq: 'ban', timeout: 'clock' };
@@ -115,7 +116,7 @@ function mpResults(app) {
     if (sig === lastSig) return;
     lastSig = sig;
     const res = st.results && st.results.roundId === room.round?.id ? st.results : null;
-    if (!res) return renderWaiting();
+    if (!res) { renderWaiting(); walkieUi?.decorate(); return; }
     if (!recordedRounds.has(res.roundId)) {
       recordedRounds.add(res.roundId);
       const mine = res.ranking.find((p) => p.id === room.me.id);
@@ -123,6 +124,7 @@ function mpResults(app) {
       if (res.winnerId && res.winnerId === room.me.id) play('win');
     }
     renderFinal(res);
+    walkieUi?.decorate();
   };
 
   function renderWaiting() {
@@ -238,6 +240,8 @@ function mpResults(app) {
     }
   }
   off = room.on((type) => { if (['change', 'progress', 'routes', 'presence'].includes(type)) render(); });
+  // the walkie-talkie works on the round result screen too (rings on the players / scoreboard avatars)
+  const walkieUi = mountWalkie(app, room, { where: 'results' });
   render();
-  return () => { off?.(); stopCountdown(); };
+  return () => { off?.(); stopCountdown(); walkieUi.destroy(); };
 }

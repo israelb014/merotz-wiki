@@ -26,6 +26,8 @@ export async function installMocks(context, { hub, tag = 'p1', wiki = createWiki
     return route.abort('blockedbyclient');
   });
   if (hub) await hub.attach(context, tag);
+  // walkie-talkie WebRTC: no external STUN servers in tests (peers on this machine connect over host candidates)
+  await context.addInitScript(() => { window.__MW_ICE = []; });
   if (process.env.DEBUG_NAV) await context.addInitScript(() => {
     const w = (k) => { const o = history[k].bind(history); history[k] = (...a) => { console.log('[nav]', k, a[2], (new Error().stack || '').split('\n').slice(2, 5).join(' | ')); return o(...a); }; };
     w('pushState'); w('replaceState');

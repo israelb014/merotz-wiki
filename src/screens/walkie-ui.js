@@ -1,5 +1,5 @@
 // Walkie-talkie button + emoji reactions (rooms only): mounted by the lobby and the game screen.
-import { icon } from '../lib/icons.js';
+import { icon, colorHex } from '../lib/icons.js';
 import { esc } from '../lib/dom.js';
 import { openOverlay, toast } from '../lib/ui.js';
 import { walkieFor, REACTIONS, VOICE } from '../lib/walkie.js';
@@ -27,6 +27,7 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
       ${REACTIONS.map((e, i) => `<button class="wk-react" data-e="${i}" aria-label="תגובה ${i + 1}"><span>${e}</span></button>`).join('')}
     </div>
     <div class="wk-buttons">
+      <div class="wk-speakers" aria-hidden="true"></div>
       <button class="wk-react-toggle" aria-label="תגובות" aria-expanded="false">${icon('smile', { size: 24 })}</button>
       <button class="wk-mic" aria-label="מכשיר קשר – החזיקו כדי לדבר">
         <svg class="wk-ring" viewBox="0 0 84 84" aria-hidden="true"><circle class="wk-track" cx="42" cy="42" r="${R}"/><circle class="wk-bar" cx="42" cy="42" r="${R}" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}"/></svg>
@@ -39,9 +40,11 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
   const status = root.querySelector('.wk-status');
   const row = root.querySelector('.wk-react-row');
   const toggle = root.querySelector('.wk-react-toggle');
+  const speakersEl = root.querySelector('.wk-speakers');
   let raf = 0, holding = false, alive = true, hint = '';
 
-  const name = (pid) => room.label(room.players.find((p) => p.id === pid) || room.round?.players?.find((p) => p.id === pid) || { id: pid, name: '' });
+  const person = (pid) => room.players.find((p) => p.id === pid) || room.round?.players?.find((p) => p.id === pid) || { id: pid, name: '' };
+  const name = (pid) => room.label(person(pid));
 
   function render() {
     if (!alive) return;
@@ -55,13 +58,21 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
     const talkers = [...w.talking.keys()].map(name).filter(Boolean);
     let text = '';
     if (offline) text = 'אין חיבור – מכשיר הקשר לא זמין';
-    else if (w.rec) text = 'מקליט… שחררו כדי לשלוח';
+    else if (w.rec) text = talkers.length ? `משדר… (גם ${talkers.join(', ')})` : 'משדר… שחררו כדי להפסיק';
     else if (talkers.length) text = `${talkers.join(', ')} ${talkers.length > 1 ? 'מדברים' : 'מדבר'}...`;
     else if (w.playing) text = `${name(w.playing)}`;
     else if (unavailable) text = w.perm === 'unsupported' ? 'אין מיקרופון זמין' : 'המיקרופון חסום';
     else text = hint;
     status.textContent = text;
     status.hidden = !text;
+    // everyone speaking right now, next to the button (several players can talk at once)
+    const sp = w.speakers;
+    const sig = sp.join('|');
+    if (speakersEl.dataset.sig !== sig) {
+      speakersEl.dataset.sig = sig;
+      speakersEl.innerHTML = sp.map((pid) => { const p = person(pid); return `<span class="wk-spk" data-pid="${esc(pid)}" style="--av:${colorHex(p.color)}">${esc(Array.from(String(p.name || '?'))[0] || '?')}</span>`; }).join('');
+    }
+    speakersEl.hidden = !sp.length;
     decorate();
   }
 
@@ -70,7 +81,7 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
     for (const el of scope.querySelectorAll('[data-pid]')) {
       const pid = el.dataset.pid;
       el.classList.toggle('wk-talking', w.isTalking(pid));
-      el.classList.toggle('wk-playing', w.playing === pid);
+      el.classList.toggle('wk-playing', w.isPlaying(pid));
       el.classList.toggle('wk-muted', w.isMuted(pid));
     }
   }
@@ -87,7 +98,7 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
       const o = openOverlay(`<div class="center stack">
         <span class="upd-ic">${icon('mic', { size: 32 })}</span>
         <h2 class="h-lg">מכשיר קשר</h2>
-        <p class="muted" style="margin:0">כדי לשלוח הודעות קול לשחקנים בחדר צריך גישה למיקרופון. מחזיקים את הכפתור כדי לדבר ומשחררים כדי לשלוח. ההודעות לא נשמרות בשום מקום.</p>
+        <p class="muted" style="margin:0">כדי לדבר עם השחקנים בחדר צריך גישה למיקרופון. מחזיקים את הכפתור ומדברים – כולם שומעים בזמן אמת – ומשחררים כדי להפסיק. השיחה לא נשמרת בשום מקום.</p>
         <button class="btn primary" data-close="ok">אישור</button>
         <button class="btn" data-close="cancel">לא עכשיו</button>
       </div>`, { type: 'modal' });
@@ -134,7 +145,7 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
     bar.style.strokeDashoffset = C;
     if (!w.rec) return;
     const r = await w.stop();
-    if (r === 'offline') toast('אין חיבור – ההקלטה לא נשלחה');
+    if (r === 'offline') toast('אין חיבור – השידור נקטע');
     void wasHolding;
   }
 
@@ -196,7 +207,7 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
     if (!el || !scope.contains(el) || el.dataset.pid === room.me?.id) return;
     const pid = el.dataset.pid;
     w.toggleMute(pid);
-    toast(w.isMuted(pid) ? `${name(pid)} הושתק/ה – ההודעות שלו/ה לא יתנגנו אצלך` : `ההשתקה של ${name(pid)} בוטלה`);
+    toast(w.isMuted(pid) ? `${name(pid)} הושתק/ה – לא תשמעו אותו/ה אצלך` : `ההשתקה של ${name(pid)} בוטלה`);
   };
   scope.addEventListener('click', onScopeClick);
 
@@ -231,5 +242,5 @@ export function mountWalkie(scope, room, { where = 'lobby' } = {}) {
   };
 }
 
-export const voiceToggleHtml = (on) => `<label class="card flat voice-row"><span class="ic-wrap">${icon(on ? 'volume' : 'volumeOff')}</span><span class="grow"><b>השמע הודעות קול</b><span class="sub muted small">הודעות מכשיר הקשר של שחקני החדר · לחיצה על שחקן משתיקה אותו אצלך</span></span><span class="switch"><input type="checkbox" id="voice-play" ${on ? 'checked' : ''} aria-label="השמע הודעות קול"><span></span></span></label>`;
+export const voiceToggleHtml = (on) => `<label class="card flat voice-row"><span class="ic-wrap">${icon(on ? 'volume' : 'volumeOff')}</span><span class="grow"><b>השמע הודעות קול</b><span class="sub muted small">מכשיר הקשר של שחקני החדר, בשידור חי · לחיצה על שחקן משתיקה אותו אצלך</span></span><span class="switch"><input type="checkbox" id="voice-play" ${on ? 'checked' : ''} aria-label="השמע הודעות קול"><span></span></span></label>`;
 export { esc };

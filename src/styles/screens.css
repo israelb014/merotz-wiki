@@ -509,3 +509,11 @@ body:has(.walkie.in-play) .article-shell { padding-bottom: 110px; }
 .reconnecting-pill { display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; margin: 0 auto 6px; padding: 6px 14px; border-radius: 99px; background: var(--navy); color: var(--on-navy); font-size: 14px; font-weight: 700; box-shadow: var(--shadow); animation: fade-in .25s both; }
 .reconnecting-pill[hidden] { display: none; }
 .banner.reconnecting { gap: 10px; }
+/* live walkie: who is speaking right now, next to the button */
+.wk-speakers { display: flex; align-items: center; gap: 0; padding: 4px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); animation: pop-in .2s var(--ease) both; }
+.wk-speakers[hidden] { display: none; }
+.wk-spk { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--av); color: #fff; font-weight: 900; font-size: 15px; font-family: var(--f-head); box-shadow: 0 0 0 2px var(--card); animation: wk-spk-pulse 1s ease-in-out infinite; }
+.wk-spk + .wk-spk { margin-inline-start: -8px; }
+@keyframes wk-spk-pulse { 0%, 100% { box-shadow: 0 0 0 2px var(--card), 0 0 0 3px color-mix(in srgb, var(--danger) 70%, transparent); } 50% { box-shadow: 0 0 0 2px var(--card), 0 0 0 7px color-mix(in srgb, var(--danger) 0%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .wk-spk { animation: none; box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--danger); } }
+body:has(.walkie.in-results) .screen.results { padding-bottom: 130px; }

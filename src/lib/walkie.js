@@ -1,10 +1,14 @@
-// "Walkie-talkie" voice clips + emoji reactions for rooms.
-// Everything travels over the room's existing Realtime Broadcast channel (no tables, no storage).
-// Voice clips are never stored: they are reassembled in memory, played once and dropped.
+// Room walkie-talkie: LIVE push-to-talk + emoji reactions.
+// Hold the button → the microphone track is enabled and everyone hears it live:
+//   WebRTC mesh (walkie-live.js) → per peer, streaming over the room channel when WebRTC can't connect →
+//   last resort, one clip on release (older apps / no MediaSource).
+// Signaling, streams and clips travel over the room's existing Realtime Broadcast channel (no tables, no storage).
+// Audio is never stored or logged: it is only streamed (clips are played once from memory and dropped).
 import { reportCaught } from './crash.js';
 
-import { VOICE, REACTIONS, splitClip, Reassembler, RateLimiter, pickMime } from './walkie-core.js';
-export { VOICE, REACTIONS, splitClip, Reassembler, RateLimiter, pickMime };
+import { VOICE, LIVE, REACTIONS, splitClip, Reassembler, RateLimiter, pickMime, chunkString } from './walkie-core.js';
+import { VoiceMesh } from './walkie-live.js';
+export { VOICE, LIVE, REACTIONS, splitClip, Reassembler, RateLimiter, pickMime };
 const PLAY_KEY = 'mw-voice-play';
 
 const blobToB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
@@ -38,8 +42,10 @@ export function walkieFor(room) {
 }
 
 // test / diagnostics hook: metadata only, never audio data
-const diag = (typeof window !== 'undefined' && (window.__mwVoice ||= { sent: [], played: [], dropped: 0, rejected: 0 })) || null;
+const diag = (typeof window !== 'undefined' && (window.__mwVoice ||= { sent: [], played: [], streams: [], dropped: 0, rejected: 0, pcs: 0 })) || null;
+if (diag) { diag.streams ||= []; diag.pcs ||= 0; }
 const log = (k, v) => { if (diag) { diag[k].push(v); if (diag[k].length > 30) diag[k].shift(); } };
+const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 
 export class Walkie {
   constructor(room) {
@@ -51,13 +57,14 @@ export class Walkie {
     this.myClipLimit = new RateLimiter(VOICE.CLIP_GAP_MS);
     this.myReactLimit = new RateLimiter(VOICE.REACT_GAP_MS);
     this.muted = new Set();
-    this.talking = new Map(); // pid -> timeout
-    this.playing = null;       // pid currently playing
-    this.queue = [];
-    this.audio = null;
-    this.rec = null;           // active recording
+    this.talking = new Map();  // pid -> timeout (live "speaking" state of other players)
+    this.clips = new Map();    // pid -> playing clip {audio, finish}
+    this.rec = null;           // active press
+    this.track = null;         // the microphone track: created on the first press, enabled only while held
     this.perm = 'unknown';     // unknown | granted | denied | unsupported
     this.off = room.on((type, m) => this._onRoom(type, m));
+    this.mesh = new VoiceMesh(room, this, diag);
+    if (diag) { diag.peers = () => this.mesh?.peerInfo() || []; diag.levels = () => this.mesh?.levels() || {}; diag.mic = () => (this.track ? { state: this.track.readyState, enabled: this.track.enabled } : null); }
     this._pruneTimer = setInterval(() => { const before = this.reasm.dropped; this.reasm.prune(); if (diag && this.reasm.dropped !== before) diag.dropped = this.reasm.dropped; }, 1000);
     try { navigator.permissions?.query({ name: 'microphone' }).then((st) => { this._permState(st.state); st.onchange = () => this._permState(st.state); }).catch(() => {}); } catch {}
   }
@@ -74,24 +81,43 @@ export class Walkie {
   get playEnabled() { try { return localStorage.getItem(PLAY_KEY) !== '0'; } catch { return true; } }
   set playEnabled(v) {
     try { localStorage.setItem(PLAY_KEY, v ? '1' : '0'); } catch {}
-    if (!v) this._stopPlayback();
+    if (!v) this._stopClips();
+    this.mesh?.applyAudio();
     this.emit('change');
   }
   get online() { return navigator.onLine !== false && this.room.status === 'online' && !!this.room.connected; }
+  get canStreamSend() { return typeof MediaRecorder !== 'undefined' && /^audio\/webm/.test(pickMime() || ''); }
+  get canClipSend() { return typeof MediaRecorder !== 'undefined' && !!pickMime(); }
   isMuted(pid) { return this.muted.has(pid); }
   toggleMute(pid) {
     if (!pid || pid === this.room.me?.id) return;
     if (this.muted.has(pid)) this.muted.delete(pid); else this.muted.add(pid);
-    if (this.muted.has(pid)) { this.queue = this.queue.filter((c) => c.from !== pid); if (this.playing === pid) this._stopPlayback(); }
+    if (this.muted.has(pid)) this.clips.get(pid)?.finish();
+    this.mesh?.applyAudio();
     this.emit('change');
   }
-  isTalking(pid) { return this.talking.has(pid); }
+  /** Speaking right now (me while holding the button, others from their live talk state). */
+  isTalking(pid) { return pid && pid === this.room.me?.id ? !!this.rec : this.talking.has(pid); }
+  get speakers() { const s = [...this.talking.keys()]; if (this.rec && this.room.me) s.unshift(this.room.me.id); return s; }
+  /** A voice from this player is audible here right now (live stream or clip playing). */
+  isPlaying(pid) { return this.clips.has(pid) || !!this.mesh?.isStreaming(pid) || (this.talking.has(pid) && this.mesh?.modeOf(pid) === 'rtc' && this.playEnabled && !this.muted.has(pid)); }
+  get playing() { return [...this.talking.keys(), ...this.clips.keys()].find((p) => this.isPlaying(p)) || null; }
 
   _known(pid) { return this.room.present.some((p) => p.id === pid) || !!this.room.round?.players?.some((p) => p.id === pid); }
+
+  streamLog(ev) {
+    if (!diag) return null;
+    let e = diag.streams.find((x) => x.from === ev.from && x.sid === ev.sid);
+    if (!e) { e = { from: ev.from, sid: ev.sid, chunks: 0, firstAt: Date.now(), lastAt: null, ended: false, playing: false }; log('streams', e); }
+    if (ev.kind === 'data') { e.chunks++; e.lastAt = Date.now(); }
+    if (ev.kind === 'end' || ev.kind === 'drop') e.ended = true;
+    return e;
+  }
 
   _onRoom(type, m) {
     if (type === 'left') { this.destroy(); return; }
     if (type === 'status') { this.emit('change'); return; }
+    if (type === 'presence') { for (const pid of [...this.talking.keys()]) if (!this.room.present.some((p) => p.id === pid)) { clearTimeout(this.talking.get(pid)); this.talking.delete(pid); } this.emit('talk'); return; }
     if (!m || typeof m !== 'object' || m.from === this.room.me?.id) return;
     if (type === 'vtalk') {
       if (!this._known(m.from)) return;
@@ -101,12 +127,12 @@ export class Walkie {
       this.emit('talk');
     } else if (type === 'vpart') {
       if (!this._known(m.from)) return;
+      if (Array.isArray(m.to) && !m.to.includes(this.room.me?.id)) return; // a clip for the peers that cannot stream
       const clip = this.reasm.add(m.from, m);
       if (!clip) return;
       if (!this.clipLimit.allow(m.from)) { if (diag) diag.rejected++; return; }
       if (!this.playEnabled || this.muted.has(m.from)) return;
-      this.queue.push(clip);
-      this._next();
+      this._playClip(clip);
     } else if (type === 'react') {
       if (!this._known(m.from) || !REACTIONS.includes(m.e)) return;
       if (!this.reactLimit.allow(m.from)) return;
@@ -114,119 +140,163 @@ export class Walkie {
     }
   }
 
-  // ---------- playback (one clip at a time, arrival order) ----------
-  _next() {
-    if (this.playing || !this.queue.length) return;
-    const clip = this.queue.shift();
-    if (!this.playEnabled || this.muted.has(clip.from)) { this._next(); return; }
+  // ---------- clip playback (last resort): each sender plays at once, several senders mix ----------
+  _playClip(clip) {
+    this.clips.get(clip.from)?.finish();
     let url = null, done = false;
     const entry = { from: clip.from, clipId: clip.clipId, chars: clip.data.length, startedAt: Date.now(), endedAt: null };
     const finish = () => {
       if (done) return; done = true;
       clearTimeout(safety);
       entry.endedAt = Date.now();
-      try { this.audio?.pause(); } catch {}
+      try { x.audio?.pause(); } catch {}
       if (url) URL.revokeObjectURL(url);
-      this.audio = null; this.playing = null;
+      if (this.clips.get(clip.from) === x) this.clips.delete(clip.from);
       this.emit('play', null);
-      setTimeout(() => this._next(), 120);
     };
-    let safety = setTimeout(finish, Math.max(clip.dur || 0, 1000) + 2500);
+    const x = { audio: null, finish };
+    const safety = setTimeout(finish, Math.max(clip.dur || 0, 1000) + 2500);
     try {
       url = URL.createObjectURL(b64ToBlob(clip.data, clip.mime));
       clip.data = null; // drop the audio data: never kept beyond playback
-      const a = new Audio(url);
-      this.audio = a; this.playing = clip.from; this._finish = finish;
-      a.onended = finish; a.onerror = finish;
+      x.audio = new Audio(url);
+      this.clips.set(clip.from, x);
+      x.audio.onended = finish; x.audio.onerror = finish;
       log('played', entry);
       this.emit('play', clip.from);
-      a.play().catch(() => finish());
+      x.audio.play().catch(() => finish());
     } catch (e) { reportCaught(e); finish(); }
   }
-  _stopPlayback() { this.queue = []; this._finish?.(); }
+  _stopClips() { for (const x of [...this.clips.values()]) x.finish(); }
 
-  // ---------- recording ----------
+  // ---------- microphone ----------
   get canRecord() { return this.perm !== 'denied' && this.perm !== 'unsupported' && this.online; }
 
+  /** The microphone track, created once (permission prompt on the first press), disabled until the button is held. */
+  async _mic() {
+    if (this.track && this.track.readyState === 'live') return this.track;
+    if (!navigator.mediaDevices?.getUserMedia) { this.perm = 'unsupported'; this.emit('perm'); throw Object.assign(new Error('unsupported'), { name: 'NotFoundError' }); }
+    const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });
+    const t = s.getAudioTracks()[0];
+    if (!t || this.destroyed) { s.getTracks().forEach((x) => x.stop()); throw new Error('no track'); }
+    t.enabled = false;
+    t.onended = () => { if (this.track === t) { this.track = null; this.mesh?.setTrack(null); } };
+    this.track = t;
+    this.perm = 'granted'; this.emit('perm');
+    this.mesh?.setTrack(t);
+    return t;
+  }
   /** Ask for the microphone (after the in-app explanation). Resolves true when granted. */
   async requestMic() {
-    if (!navigator.mediaDevices?.getUserMedia || !pickMime()) { this.perm = 'unsupported'; this.emit('perm'); return false; }
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-      s.getTracks().forEach((t) => t.stop());
-      this.perm = 'granted'; this.emit('perm');
-      return true;
-    } catch (e) {
+    try { await this._mic(); return true; } catch (e) {
       this.perm = e?.name === 'NotFoundError' ? 'unsupported' : 'denied'; this.emit('perm');
       return false;
     }
   }
 
-  /** Start recording (button held). Returns false when not possible right now. */
+  // ---------- push-to-talk ----------
+  /** Button held: enable the mic track (WebRTC peers hear it live), stream to fallback peers. */
   async start() {
     if (this.rec || !this.canRecord) return false;
-    if (!this.myClipLimit.allow('me')) { this.emit('cooldown'); return false; }
-    const mime = pickMime();
-    const rec = { chunks: [], startedAt: Date.now(), cancelled: false, mime, mr: null, stream: null, offlineDuring: false };
+    const targets = this.mesh.targets();
+    if (targets.clip.length && !this.myClipLimit.allow('me')) { this.emit('cooldown'); return false; }
+    const rec = { startedAt: Date.now(), chunks: [], mr: null, mime: pickMime(), sid: null, seq: 0, chain: Promise.resolve(), clipFor: new Set(targets.clip), offlineDuring: false, streamed: new Set() };
     this.rec = rec;
     this.emit('rec', true);
-    try {
-      rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-    } catch (e) {
+    let track;
+    try { track = await this._mic(); } catch (e) {
       this.rec = null; this.emit('rec', false);
       if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') { this.perm = 'denied'; this.emit('perm'); }
       return false;
     }
-    if (this.rec !== rec) { rec.stream.getTracks().forEach((t) => t.stop()); return false; } // released while waiting
-    this.perm = 'granted';
-    try {
-      rec.mr = new MediaRecorder(rec.stream, { mimeType: mime, audioBitsPerSecond: VOICE.BITRATE });
-    } catch {
-      rec.mr = new MediaRecorder(rec.stream);
-    }
-    rec.mr.ondataavailable = (ev) => { if (ev.data?.size) rec.chunks.push(ev.data); };
-    rec.mr.start(250);
+    if (this.rec !== rec) return false; // released while the mic was opening
+    track.enabled = true;
     rec.startedAt = Date.now();
+    if (targets.stream.length || targets.clip.length) this._startRecorder(rec, track);
     clickSound(false);
-    this.room.t?.send('vtalk', { on: true });
+    this.mesh.send('vtalk', { on: true }, 'talk');
     rec.maxTimer = setTimeout(() => this.stop(), VOICE.MAX_MS);
     rec.offWatch = () => { rec.offlineDuring = true; };
     window.addEventListener('offline', rec.offWatch);
     this.emit('rec', true);
     return true;
   }
+  /** MediaRecorder slices: streamed live to peers without WebRTC, kept in memory for clip peers until release. */
+  _startRecorder(rec, track) {
+    if (!this.canClipSend) return;
+    try { rec.mr = new MediaRecorder(new MediaStream([track]), { mimeType: rec.mime, audioBitsPerSecond: VOICE.BITRATE }); } catch { try { rec.mr = new MediaRecorder(new MediaStream([track])); } catch { rec.mr = null; return; } }
+    rec.sid = Math.random().toString(36).slice(2, 10);
+    const live = this.canStreamSend;
+    rec.mr.ondataavailable = (ev) => {
+      if (!ev.data?.size) return;
+      if (rec.clipFor.size || this.mesh.targets().clip.length) rec.chunks.push(ev.data);
+      if (!live) return;
+      rec.chain = rec.chain.then(async () => {
+        // the codec header is in the first slice: the peers streamed to are fixed by it (a later peer could not decode)
+        const to = this.mesh.targets().stream;
+        if (!rec.headerSent) { rec.headerSent = true; to.forEach((p) => rec.streamed.add(p)); }
+        const ok = to.filter((p) => rec.streamed.has(p));
+        const b64 = await blobToB64(ev.data);
+        for (const data of chunkString(b64, LIVE.STREAM_PART)) {
+          const seq = rec.seq++;
+          if (!ok.length || rec.lagging) continue; // a gap: receivers skip it after a moment
+          const msg = { sid: rec.sid, seq, data, to: ok };
+          if (seq === 0) msg.mime = rec.mime;
+          if (!this.mesh.send('vstream', msg, 'stream')) rec.lagging = true; // too far behind: stop streaming this press
+        }
+      }).catch((e) => reportCaught(e));
+    };
+    rec.mr.start(LIVE.SLICE_MS);
+  }
 
-  /** Release: send if long enough and still online; otherwise discard. Returns 'sent' | 'short' | 'offline' | 'none'. */
+  /** Release: disable the mic, end the stream; peers that can only play clips get the press as one clip. Returns 'live' | 'sent' | 'short' | 'offline' | 'none'. */
   async stop() {
     const rec = this.rec;
     if (!rec) return 'none';
     this.rec = null;
     clearTimeout(rec.maxTimer);
     window.removeEventListener('offline', rec.offWatch);
+    if (this.track) this.track.enabled = false;
     const dur = Date.now() - rec.startedAt;
-    const stopTracks = () => rec.stream?.getTracks().forEach((t) => t.stop());
-    if (!rec.mr) { stopTracks(); this.emit('rec', false); return 'none'; }
-    const stopped = new Promise((r) => { rec.mr.onstop = r; });
-    try { rec.mr.stop(); } catch {}
-    await Promise.race([stopped, new Promise((r) => setTimeout(r, 1500))]);
-    stopTracks();
+    if (rec.mr) {
+      const stopped = new Promise((r) => { rec.mr.onstop = r; });
+      try { rec.mr.stop(); } catch {}
+      await Promise.race([stopped, new Promise((r) => setTimeout(r, 1500))]);
+      await rec.chain;
+      if (rec.sid && rec.streamed.size) this.mesh.send('vstream', { sid: rec.sid, seq: rec.seq, end: true, to: [...rec.streamed] }, 'stream');
+    }
     clickSound(true);
     this.emit('rec', false);
     const offline = rec.offlineDuring || !this.online;
-    if (this.online) this.room.t?.send('vtalk', { on: false });
-    if (dur < VOICE.MIN_MS) { this.myClipLimit.last.delete('me'); log('sent', { result: 'short', dur }); return 'short'; }
-    if (offline) { log('sent', { result: 'offline', dur }); return 'offline'; }
-    const blob = new Blob(rec.chunks, { type: rec.mime || rec.mr.mimeType || 'audio/webm' });
+    if (this.online) this.mesh.send('vtalk', { on: false }, 'talk');
+    const t = this.mesh.targets();
+    const clipTo = [...new Set([...rec.clipFor, ...t.clip])];
+    const summary = { dur, rtc: t.rtc.length, stream: rec.streamed.size, clip: clipTo.length };
+    if (offline) { log('sent', { result: 'offline', ...summary }); return 'offline'; }
+    if (!clipTo.length || !rec.chunks.length) { log('sent', { result: 'live', ...summary }); return 'live'; }
+    if (dur < VOICE.MIN_MS) { this.myClipLimit.last.delete('me'); log('sent', { result: 'short', ...summary }); return 'short'; }
+    const blob = new Blob(rec.chunks, { type: rec.mime || rec.mr?.mimeType || 'audio/webm' });
     rec.chunks = [];
     const b64 = await blobToB64(blob);
     const clipId = Math.random().toString(36).slice(2, 10);
     const max = (typeof window !== 'undefined' && Number(window.__MW_VOICE_CHUNK)) || VOICE.CHUNK; // test hook: smaller parts
     const parts = splitClip(b64, { clipId, mime: blob.type, max, durationMs: Math.min(dur, VOICE.MAX_MS) });
-    for (const p of parts) this.room.t?.send('vpart', p);
-    log('sent', { result: 'sent', clipId, dur, parts: parts.length, chars: b64.length });
+    for (const p of parts) this.mesh.send('vpart', { ...p, to: clipTo }, 'clip');
+    log('sent', { result: 'sent', clipId, parts: parts.length, chars: b64.length, ...summary });
     return 'sent';
   }
-  cancel() { if (this.rec) { this.rec.cancelled = true; const r = this.rec; this.rec = null; clearTimeout(r.maxTimer); try { r.mr?.stop(); } catch {} r.stream?.getTracks().forEach((t) => t.stop()); this.emit('rec', false); if (this.online) this.room.t?.send('vtalk', { on: false }); } }
+  cancel() {
+    const r = this.rec;
+    if (!r) return;
+    this.rec = null;
+    clearTimeout(r.maxTimer);
+    window.removeEventListener('offline', r.offWatch);
+    if (this.track) this.track.enabled = false;
+    try { r.mr?.stop(); } catch {}
+    if (r.sid && r.streamed.size) this.mesh?.send('vstream', { sid: r.sid, seq: r.seq, end: true, to: [...r.streamed] }, 'stream');
+    this.emit('rec', false);
+    if (this.online) this.mesh?.send('vtalk', { on: false }, 'talk');
+  }
 
   // ---------- reactions ----------
   react(e) {
@@ -238,9 +308,14 @@ export class Walkie {
   }
 
   destroy() {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.cancel();
-    this._stopPlayback();
+    this._stopClips();
     this.off?.();
+    this.mesh?.destroy();
+    this.mesh = null;
+    if (this.track) { try { this.track.stop(); } catch {} this.track = null; }
     clearInterval(this._pruneTimer);
     for (const t of this.talking.values()) clearTimeout(t);
     this.talking.clear();
