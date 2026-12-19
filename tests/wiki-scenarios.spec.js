@@ -185,7 +185,8 @@ test('timeout exactly while a link is resolving: game ends as timeout, the late 
 
 test('hostile article HTML: event handlers, iframes and javascript: links are stripped before rendering', async ({ page, wiki }) => {
   const evil = `<img src="x.png" onerror="window.__xss=1"><iframe srcdoc="<b>x</b>"></iframe>`
-    + `<a href="javascript:window.__xss=2">רע</a><p onmouseover="window.__xss=3">טקסט</p><form action="https://evil.example"><input></form>`;
+    + `<a href="javascript:window.__xss=2">רע</a><p onmouseover="window.__xss=3">טקסט</p><form action="https://evil.example"><input></form>`
+    + `<video poster="//upload.wikimedia.org/p.jpg"><source src="//upload.wikimedia.org/v.webm"></video>`;
   wiki.overrides['חומוס'] = page0(`${wl('טחינה')} ${evil}`);
   await onboard(page);
   await startCustom(page, { start: 'חומוס', target: 'שוקולד' });
@@ -194,4 +195,8 @@ test('hostile article HTML: event handlers, iframes and javascript: links are st
   await expect(body.locator('iframe, form')).toHaveCount(0);
   expect(await body.locator('[onerror], [onmouseover], a[href^="javascript:"]').count()).toBe(0);
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+  // protocol-relative media is forced to https (no mixed content, nothing blocked by the CSP)
+  const media = await body.locator('video, video source').evaluateAll((els) => els.map((e) => e.getAttribute('poster') || e.getAttribute('src')));
+  expect(media.length).toBeGreaterThan(0);
+  for (const u of media) expect(u).toMatch(/^https:\/\//);
 });

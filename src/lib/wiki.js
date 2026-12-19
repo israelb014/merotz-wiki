@@ -137,6 +137,9 @@ export function cleanArticle(html, title) {
       const name = at.name.toLowerCase();
       if (name.startsWith('on') || name === 'formaction' || name === 'srcdoc') n.removeAttribute(at.name);
       else if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') && /^\s*(javascript|vbscript|data:text\/html)/i.test(at.value)) n.removeAttribute(at.name);
+      // Protocol-relative media URLs ("//upload.wikimedia.org/…") always load over HTTPS, whatever the page's scheme.
+      else if ((name === 'src' || name === 'poster' || name === 'href') && at.value.startsWith('//')) n.setAttribute(at.name, 'https:' + at.value);
+      else if (name === 'srcset' && /(^|,\s*)\/\//.test(at.value)) n.setAttribute(at.name, at.value.replace(/(^|,\s*)\/\//g, '$1https://'));
     }
   }
 
