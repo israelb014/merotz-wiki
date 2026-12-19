@@ -130,6 +130,16 @@ export function cleanArticle(html, title) {
   const b = doc.body;
   const kill = (sel) => b.querySelectorAll(sel).forEach((n) => n.remove());
 
+  // Defense in depth (the HTML comes from another site): no active content, event handlers or javascript: URLs.
+  kill('iframe, frame, object, embed, applet, form, base, svg script, template');
+  for (const n of b.querySelectorAll('*')) {
+    for (const at of [...n.attributes]) {
+      const name = at.name.toLowerCase();
+      if (name.startsWith('on') || name === 'formaction' || name === 'srcdoc') n.removeAttribute(at.name);
+      else if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') && /^\s*(javascript|vbscript|data:text\/html)/i.test(at.value)) n.removeAttribute(at.name);
+    }
+  }
+
   kill('style, link, script, meta, noscript, .mw-editsection, sup.reference, .mw-ref, [typeof~="mw:Extension/ref"], .mw-references-wrap, ol.references, .reflist, .references, #coordinates, .coordinates, #coordinates-title, .geo-nondefault, .geo-default, .mw-empty-elt, .mw-kartographer-maplink, .noprint.portal, .sistersitebox, .authority-control, .mw-authority-control, .catlinks, [role="navigation"].mw-hidden-catlinks, .metadata.plainlinks.navigation-not-searchable, .mbox-small, .plainlinks.mbox-small, .ambox-delete, .wikiquote, .wikisource, .commonscat, .portalbox, link[rel="mw-deduplicated-inline-style"]');
 
   b.querySelectorAll('a[href*="wikidata.org"], a[title="עריכת הנתון בוויקינתונים"], a[href*="action=edit"]:has(img), .wikidata-claim-edit, .wd-edit').forEach((n) => n.remove());

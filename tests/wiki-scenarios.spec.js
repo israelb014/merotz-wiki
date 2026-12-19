@@ -182,3 +182,16 @@ test('timeout exactly while a link is resolving: game ends as timeout, the late 
   await expect(page.locator('.res-badge')).toContainText('נגמר הזמן', { timeout: 15_000 });
   await expect(page.locator('.res-stats b').first()).toHaveText('0');
 });
+
+test('hostile article HTML: event handlers, iframes and javascript: links are stripped before rendering', async ({ page, wiki }) => {
+  const evil = `<img src="x.png" onerror="window.__xss=1"><iframe srcdoc="<b>x</b>"></iframe>`
+    + `<a href="javascript:window.__xss=2">רע</a><p onmouseover="window.__xss=3">טקסט</p><form action="https://evil.example"><input></form>`;
+  wiki.overrides['חומוס'] = page0(`${wl('טחינה')} ${evil}`);
+  await onboard(page);
+  await startCustom(page, { start: 'חומוס', target: 'שוקולד' });
+  await expect(page.locator('#art-body a.wl').first()).toBeVisible();
+  const body = page.locator('#art-body');
+  await expect(body.locator('iframe, form')).toHaveCount(0);
+  expect(await body.locator('[onerror], [onmouseover], a[href^="javascript:"]').count()).toBe(0);
+  expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+});
